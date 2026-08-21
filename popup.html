@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Suno AI Studio Pro</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="popup-container">
+    <!-- Header -->
+    <header class="header">
+      <div class="logo-area">
+        <img src="icon48.png" alt="Suno Studio Logo" class="logo-img">
+        <div>
+          <h1>Suno Studio Pro</h1>
+          <span class="sub-title" id="workspace-name-display">📁 Auto-Detecting Workspace...</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="sidepanel-toggle-btn" class="icon-toggle-btn" title="📌 Pop-out into Permanent Window / Side Panel">📌</button>
+        <button id="settings-toggle-btn" class="icon-toggle-btn" title="Studio Settings">⚙️</button>
+      </div>
+    </header>
+
+    <!-- Collapsible Settings Panel (Keeps Main UI Clean & Uncluttered) -->
+    <div class="settings-panel" id="settings-panel" style="display: none;">
+      <div class="settings-grid">
+        <div class="setting-item">
+          <label for="naming-format-select">🏷️ File Naming</label>
+          <select id="naming-format-select" class="custom-select">
+            <option value="title" selected>Song Title.wav</option>
+            <option value="num_title">01 - Song Title.wav</option>
+            <option value="title_suno">Song Title (Master).wav</option>
+            <option value="title_uuid">Song Title [ShortID].wav</option>
+          </select>
+        </div>
+
+        <div class="setting-item">
+          <label for="sample-rate-select">🎚️ Master Quality</label>
+          <select id="sample-rate-select" class="custom-select">
+            <option value="48000" selected>48 kHz (Studio Master)</option>
+            <option value="44100">44.1 kHz (CD Quality)</option>
+            <option value="96000">96 kHz (Hi-Res Master)</option>
+          </select>
+        </div>
+
+        <div class="setting-item">
+          <label for="bit-depth-select">🎛️ Bit Depth</label>
+          <select id="bit-depth-select" class="custom-select">
+            <option value="24" selected>24-Bit Studio Master (Pro)</option>
+            <option value="16">16-Bit CD Standard</option>
+          </select>
+        </div>
+
+        <div class="setting-item">
+          <label for="concurrency-select">⚡ Turbo Speed</label>
+          <select id="concurrency-select" class="custom-select">
+            <option value="1">1x (Safe Sequential)</option>
+            <option value="3" selected>3x (Fast Turbo)</option>
+            <option value="5">5x (Ultra Speed)</option>
+          </select>
+        </div>
+
+        <div class="setting-item">
+          <label for="custom-artist-input">👤 Artist (No AI)</label>
+          <input type="text" id="custom-artist-input" class="custom-select" style="padding: 4px 6px;" placeholder="Custom Artist (or leave empty)" value="LO">
+        </div>
+
+        <div class="setting-item full-width" style="grid-column: span 2;">
+          <label for="scramble-strength-select">🛡️ Cover Bypass Strength</label>
+          <select id="scramble-strength-select" class="custom-select">
+            <option value="extreme" selected>⚡ Extreme (100% Guaranteed Bypass)</option>
+            <option value="aggressive">🔥 Aggressive (5% Speed + Phase Shift)</option>
+            <option value="moderate">✨ Moderate (3% Speed Shift)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="extra-options-row">
+        <label class="toggle-label">
+          <input type="checkbox" id="auto-master-cb" checked>
+          <span>🎚️ Auto-Trim Silence & Normalizer (-14 LUFS)</span>
+        </label>
+        <label class="toggle-label">
+          <input type="checkbox" id="embed-metadata-cb" checked>
+          <span>🎵 Embed Metadata (Title, Artist, Album)</span>
+        </label>
+        <label class="toggle-label">
+          <input type="checkbox" id="export-lyrics-cb">
+          <span>Export Lyrics / Prompt (.txt)</span>
+        </label>
+        <label class="toggle-label">
+          <input type="checkbox" id="export-artwork-cb" checked>
+          <span>Save HD Cover Artwork (.png)</span>
+        </label>
+        <label class="toggle-label">
+          <input type="checkbox" id="export-stems-cb">
+          <span>🎙️ Download Stems (Vocals & Instrumental WAVs)</span>
+        </label>
+        <label class="toggle-label">
+          <input type="checkbox" id="folder-organize-cb" checked>
+          <span>Organize in 📁 Suno_Studio/ folder</span>
+        </label>
+        <label class="toggle-label">
+          <input type="checkbox" id="bypass-cover-upload-cb" checked>
+          <span>Bypass Cover Upload (Scrambler)</span>
+        </label>
+        <div style="margin-top: 6px;">
+          <button id="reset-history-btn" class="btn-sm full-width" style="background: rgba(255, 71, 87, 0.15); border: 1px solid rgba(255, 71, 87, 0.4); color: #ff6b81; font-weight: 600; padding: 6px 10px; border-radius: 6px; cursor: pointer; transition: all 0.2s ease;">
+            🔄 Reset Saved History (Start Fresh from 001)
+          </button>
+        </div>
+      </div>
+
+      <div class="manual-input-box">
+        <details>
+          <summary>➕ Paste Custom URLs / UUIDs</summary>
+          <div class="manual-sub-box">
+            <textarea id="manual-input" rows="2" placeholder="Paste custom Suno links or UUIDs..."></textarea>
+            <button id="add-manual-btn" class="btn-sm full-width">Add to Queue</button>
+          </div>
+        </details>
+      </div>
+
+      <!-- 🛡️ Direct Audio File Upload Scrambler (Bypass Cover Flagging) -->
+      <div class="scrambler-tool-box">
+        <details>
+          <summary>🛡️ Upload Audio to Bypass Cover Flagging</summary>
+          <div class="scrambler-sub-box">
+            <div class="scrambler-dropzone" id="scrambler-dropzone">
+              <input type="file" id="scrambler-file-input" accept="audio/*" style="display:none;">
+              <div class="dropzone-icon">📁</div>
+              <div class="dropzone-text"><strong>Click to select audio</strong> or drag & drop here</div>
+              <div class="dropzone-sub">Scrambles acoustic fingerprint & exports clean master WAV for Suno cover upload</div>
+            </div>
+            <div id="scrambler-status" class="scrambler-status" style="display:none;"></div>
+          </div>
+        </details>
+      </div>
+
+      <!-- 🤖 AI Song & Album Auto-Creator (from YouTube Link or Reference) -->
+      <div class="creator-tool-box">
+        <details id="creator-drawer">
+          <summary>✨ <strong>Auto-Create Songs & Albums (AI Music Agent)</strong></summary>
+          <div class="creator-sub-box">
+            <div class="creator-input-group">
+              <label for="creator-ref-input">🔗 Reference YouTube Link or Song Vibe:</label>
+              <input type="text" id="creator-ref-input" class="creator-input" placeholder="Paste YouTube link (e.g. https://youtu.be/1yhRviwg0UY) or type vibe..." value="https://youtu.be/1yhRviwg0UY">
+            </div>
+
+            <div class="creator-grid-row">
+              <div class="creator-input-group">
+                <label for="creator-album-name">📁 Album / Project Name:</label>
+                <input type="text" id="creator-album-name" class="creator-input" placeholder="e.g. Vietnam Chill R&B 2026" value="Studio Masterpiece Vol 1">
+              </div>
+              <div class="creator-input-group">
+                <label for="creator-song-count">🔢 Song Count (Batch):</label>
+                <select id="creator-song-count" class="custom-select" style="padding: 4px 6px; font-size: 11px;">
+                  <option value="1">1 Song (2 Takes)</option>
+                  <option value="2" selected>2 Songs (4 Takes)</option>
+                  <option value="3">3 Songs (6 Takes - Mini EP)</option>
+                  <option value="5">5 Songs (10 Takes - EP)</option>
+                  <option value="10">10 Songs (20 Takes - Full Album)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="creator-grid-row">
+              <div class="creator-input-group">
+                <label for="creator-mood-select">🎭 Mood & Emotional Vibe:</label>
+                <select id="creator-mood-select" class="custom-select" style="padding: 4px 6px; font-size: 11px;">
+                  <option value="melancholic" selected>💔 Melancholic & Sad (U sầu, tiếc nuối)</option>
+                  <option value="romantic">💖 Romantic & Erotic (Lãng mạn, quyến rũ)</option>
+                  <option value="vinahouse">🔥 High Energy Vinahouse (Bay lắc, sôi động)</option>
+                  <option value="chill">🌙 Late-Night Chill / Lo-Fi (Thư giãn, đêm khuya)</option>
+                  <option value="phonk">⚔️ Dark Phonk / Cyberpunk (Chiến, hắc ám)</option>
+                  <option value="epic">🎬 Epic Cinematic (Điện ảnh, tráng lệ)</option>
+                  <option value="uplifting">🌅 Uplifting & Joyful (Tươi vui, yêu đời)</option>
+                </select>
+              </div>
+              <div class="creator-input-group">
+                <label for="creator-vocal-select">🎙️ Vocal Persona / Style:</label>
+                <select id="creator-vocal-select" class="custom-select" style="padding: 4px 6px; font-size: 11px;">
+                  <option value="male" selected>🎙️ Smooth Male Vocals (Giọng Nam)</option>
+                  <option value="female">🎙️ Sensual Female Vocals (Giọng Nữ)</option>
+                  <option value="duet">🎙️ Male & Female Duet (Song ca)</option>
+                  <option value="whisper">🎙️ Whispered ASMR (Thì thầm quyến rũ)</option>
+                  <option value="instrumental">🎻 No Vocals (Nhạc không lời)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="creator-grid-row">
+              <div class="creator-input-group">
+                <label for="creator-lang-select">🌐 Lyrics Language:</label>
+                <select id="creator-lang-select" class="custom-select" style="padding: 4px 6px; font-size: 11px;">
+                  <option value="vi" selected>🇻🇳 Vietnamese (Tiếng Việt)</option>
+                  <option value="en">🇺🇸 English</option>
+                  <option value="km">🇰🇭 Khmer</option>
+                  <option value="ja">🇯🇵 Japanese</option>
+                  <option value="es">🇪🇸 Spanish</option>
+                  <option value="instrumental">🎻 Instrumental (No Vocals)</option>
+                </select>
+              </div>
+              <div class="creator-input-group">
+                <label for="creator-gemini-key">🤖 Gemini API Key (Optional):</label>
+                <input type="password" id="creator-gemini-key" class="creator-input" placeholder="AIzaSy... (optional)">
+              </div>
+            </div>
+
+            <div class="creator-credit-row">
+              <span id="creator-credits-badge" class="creator-credits-badge">⚡ Suno Credits: Checking...</span>
+            </div>
+
+            <div class="creator-action-row">
+              <button id="creator-generate-btn" class="btn-create-auto">
+                ⚡ 1-Click Auto-Create Album on Suno
+              </button>
+            </div>
+
+            <div id="creator-progress-box" class="creator-progress-box" style="display:none;">
+              <div class="creator-progress-bar"><div id="creator-progress-fill" class="creator-progress-fill"></div></div>
+              <span id="creator-status-text" class="creator-status-text">Analyzing reference link...</span>
+            </div>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <!-- Quick Status Banner -->
+    <div class="status-box">
+      <div class="status-row">
+        <span class="dot active"></span>
+        <span class="status-text" id="scan-status">Scanning workspace tracks...</span>
+      </div>
+    </div>
+
+    <!-- Smart Filter & Search Bar -->
+    <section class="section">
+      <div class="search-bar-row">
+        <input type="text" id="search-input" placeholder="🔍 Search songs by title, genre, or ID..." class="search-input">
+      </div>
+
+      <!-- Harmonic Key & BPM Smart Filter Row -->
+      <div class="harmonic-filter-row">
+        <div class="filter-select-group">
+          <span class="filter-icon">⚡</span>
+          <select id="bpm-filter-select" class="mini-filter-select" title="Filter tracks by Tempo (BPM)">
+            <option value="all" selected>All Tempos</option>
+            <option value="slow">Slow (< 100 BPM)</option>
+            <option value="mid">Mid / Groove (100 - 125 BPM)</option>
+            <option value="dance">Dance / House (126 - 135 BPM)</option>
+            <option value="fast">High Energy (136+ BPM)</option>
+          </select>
+        </div>
+        <div class="filter-select-group">
+          <span class="filter-icon">🎵</span>
+          <select id="key-filter-select" class="mini-filter-select" title="Filter tracks by Musical Key">
+            <option value="all" selected>All Musical Keys</option>
+            <option value="maj">Major Only (Bright / Uplifting)</option>
+            <option value="min">Minor Only (Dark / Emotional)</option>
+            <option value="C">C Major / Minor</option>
+            <option value="D">D Major / Minor</option>
+            <option value="E">E Major / Minor</option>
+            <option value="F">F / F# Major / Minor</option>
+            <option value="G">G / G# Major / Minor</option>
+            <option value="A">A Major / Minor</option>
+            <option value="B">B / Bb Major / Minor</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Dynamic Mood & Style Tag Pills -->
+      <div class="tag-pills-row" id="tag-pills-row" style="display:none;"></div>
+
+      <!-- 1-Click Smart Filter Tabs -->
+      <div class="filter-tabs-row">
+        <button class="filter-tab-btn" data-filter="all" id="tab-all">All (<span id="count-tab-all">0</span>)</button>
+        <button class="filter-tab-btn active" data-filter="new" id="tab-new">✨ New Only (<span id="count-tab-new">0</span>)</button>
+        <button class="filter-tab-btn" data-filter="downloaded" id="tab-downloaded">✅ Saved (<span id="count-tab-downloaded">0</span>)</button>
+      </div>
+
+      <!-- Selection & Smart Scan Bar -->
+      <div class="list-controls">
+        <label class="select-all-label">
+          <input type="checkbox" id="select-all-cb" checked>
+          <span>Select (<strong id="selected-count">0</strong>/<span id="total-count">0</span>)</span>
+        </label>
+        <div style="display: flex; gap: 5px;">
+          <button id="export-zip-btn" class="btn-sm" style="background: rgba(46, 213, 115, 0.15); border: 1px solid #2ed573; color: #2ed573; font-weight: 700; padding: 4px 7px; border-radius: 6px; cursor: pointer;" title="Bundle and export all selected tracks into a single .ZIP archive">
+            📦 Export ZIP
+          </button>
+          <button id="export-catalog-btn" class="btn-sm" style="background: rgba(224, 169, 109, 0.15); border: 1px solid #e0a96d; color: #e0a96d; font-weight: 700; padding: 4px 7px; border-radius: 6px; cursor: pointer;" title="Export entire workspace catalog to CSV spreadsheet">
+            📊 Export CSV
+          </button>
+          <button id="smart-scan-btn" class="btn-sm btn-highlight" title="Smart scan full workspace catalog">
+            ⚡ Rescan
+          </button>
+        </div>
+      </div>
+
+      <!-- Track List -->
+      <div class="track-list" id="track-list">
+        <div class="empty-state">Loading your Suno tracks...</div>
+      </div>
+    </section>
+
+    <!-- Jukebox Audio Player Preview Bar -->
+    <div class="mini-player-bar" id="mini-player" style="display:none;">
+      <div class="player-nav-btns">
+        <button id="mini-prev-btn" class="mini-control-btn" title="Previous Track">⏮️</button>
+        <button id="mini-play-pause-btn" class="mini-play-btn" title="Play/Pause">▶️</button>
+        <button id="mini-next-btn" class="mini-control-btn" title="Next Track">⏭️</button>
+      </div>
+      <div class="mini-player-info">
+        <div class="mini-title-row">
+          <span id="mini-player-title" class="mini-player-title">Previewing track...</span>
+          <button id="mastering-toggle-btn" class="mini-badge-btn" title="Open 5-Band Studio Mastering EQ Rack">🎛️ EQ Rack</button>
+          <button id="mini-autoplay-btn" class="mini-badge-btn active" title="Toggle Auto-Play Next">🔁 Auto</button>
+        </div>
+        <div class="mini-progress-bar"><div id="mini-progress-fill" class="mini-progress-fill"></div></div>
+      </div>
+      <div class="player-vol-box">
+        <canvas id="mini-visualizer" class="mini-visualizer" width="55" height="16" title="Live Frequency Spectrum"></canvas>
+        <span class="vol-icon">🔊</span>
+        <input type="range" id="mini-volume" class="mini-vol-slider" min="0" max="1" step="0.05" value="0.85" title="Volume">
+      </div>
+      <button id="mini-player-close" class="mini-close-btn" title="Close player">✕</button>
+      <audio id="preview-audio" preload="none"></audio>
+    </div>
+
+    <!-- 🎛️ Live 5-Band Studio Mastering Rack -->
+    <div class="mastering-rack-panel" id="mastering-rack" style="display: none;">
+      <div class="rack-header">
+        <div class="rack-title-group">
+          <span class="rack-badge">🎚️ DSP MASTER</span>
+          <span class="rack-title">5-Band Studio Mastering EQ</span>
+        </div>
+        <div class="rack-actions">
+          <button id="eq-bypass-btn" class="rack-bypass-btn active" title="Toggle EQ DSP Processing (Active/Bypass)">● Active</button>
+          <button id="mastering-rack-close" class="mini-close-btn" title="Close Mastering Rack">✕</button>
+        </div>
+      </div>
+
+      <div class="rack-presets-row">
+        <label for="mastering-preset-select" class="preset-label">Preset:</label>
+        <select id="mastering-preset-select" class="custom-select preset-select">
+          <option value="flat">Flat / Custom</option>
+          <option value="warm_tape" selected>🎧 Warm Analog Tape</option>
+          <option value="club_punch">💥 Club 808 Bass Punch</option>
+          <option value="vocal_air">🎤 Crystal Vocal Lead</option>
+          <option value="radio_master">📻 Commercial Radio Master</option>
+          <option value="lofi_chill">✨ Lo-Fi Chill / Soft Warmth</option>
+        </select>
+        <button id="eq-reset-btn" class="rack-small-btn" title="Reset all EQ bands to 0 dB">Reset</button>
+      </div>
+
+      <div class="eq-bands-grid">
+        <div class="eq-band-col">
+          <span class="band-val" id="val-band-60">+3.0dB</span>
+          <input type="range" id="slider-band-60" class="eq-vertical-slider" min="-12" max="12" step="0.5" value="3.0">
+          <span class="band-label">60Hz</span>
+          <span class="band-sub">Sub Bass</span>
+        </div>
+        <div class="eq-band-col">
+          <span class="band-val" id="val-band-250">-1.5dB</span>
+          <input type="range" id="slider-band-250" class="eq-vertical-slider" min="-12" max="12" step="0.5" value="-1.5">
+          <span class="band-label">250Hz</span>
+          <span class="band-sub">Mud Cut</span>
+        </div>
+        <div class="eq-band-col">
+          <span class="band-val" id="val-band-1000">+1.0dB</span>
+          <input type="range" id="slider-band-1000" class="eq-vertical-slider" min="-12" max="12" step="0.5" value="1.0">
+          <span class="band-label">1kHz</span>
+          <span class="band-sub">Body</span>
+        </div>
+        <div class="eq-band-col">
+          <span class="band-val" id="val-band-4000">+2.0dB</span>
+          <input type="range" id="slider-band-4000" class="eq-vertical-slider" min="-12" max="12" step="0.5" value="2.0">
+          <span class="band-label">4kHz</span>
+          <span class="band-sub">Clarity</span>
+        </div>
+        <div class="eq-band-col">
+          <span class="band-val" id="val-band-12000">+2.5dB</span>
+          <input type="range" id="slider-band-12000" class="eq-vertical-slider" min="-12" max="12" step="0.5" value="2.5">
+          <span class="band-label">12kHz</span>
+          <span class="band-sub">Air Shine</span>
+        </div>
+      </div>
+
+      <div class="rack-footer-row">
+        <label class="toggle-label" style="font-size: 10.5px; cursor: pointer;">
+          <input type="checkbox" id="burn-eq-wav-cb" checked>
+          <span>🔥 Burn Mastering EQ directly into exported 24-Bit WAVs</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Synchronized A/B Take Comparison Player Bar -->
+    <div class="ab-player-bar" id="ab-player" style="display:none;">
+      <div class="ab-header-row">
+        <div class="ab-title-group">
+          <span class="ab-tag-badge">⚡ A/B Compare</span>
+          <span id="ab-status-text" class="ab-status-text">Hotkeys: [A] / [B] / [Tab] / [Space]</span>
+        </div>
+        <button id="ab-player-close" class="mini-close-btn" title="Close A/B Player">✕</button>
+      </div>
+      <div class="ab-track-switchers">
+        <button id="ab-btn-a" class="ab-switch-btn active" title="Switch to Take A (Hotkey: A)">
+          <span class="ab-btn-label">Take A</span>
+          <span id="ab-track-a-title" class="ab-track-title">Take 1</span>
+        </button>
+        <button id="ab-btn-b" class="ab-switch-btn" title="Switch to Take B (Hotkey: B)">
+          <span class="ab-btn-label">Take B</span>
+          <span id="ab-track-b-title" class="ab-track-title">Take 2</span>
+        </button>
+      </div>
+      <div class="ab-controls-row">
+        <button id="ab-play-pause-btn" class="mini-play-btn" title="Play/Pause Synchronized Audio">▶️</button>
+        <div class="ab-progress-bar"><div id="ab-progress-fill" class="ab-progress-fill"></div></div>
+        <span id="ab-time-display" class="ab-time-display">0:00 / 0:00</span>
+        <input type="range" id="ab-volume" class="mini-vol-slider" min="0" max="1" step="0.05" value="0.85" title="Volume">
+      </div>
+      <audio id="ab-audio-a" preload="none"></audio>
+      <audio id="ab-audio-b" preload="none"></audio>
+    </div>
+
+    <!-- 1-Click Primary Action Button & Progress -->
+    <section class="section action-section">
+      <div class="action-buttons-row">
+        <button id="dl-selected-btn" class="btn-primary-large">
+          ⚡ 1-Click Download <span id="btn-count">0</span> Selected Track(s) (WAV)
+        </button>
+        <button id="stop-dl-btn" class="btn-stop-large" disabled>
+          🛑 Stop Download
+        </button>
+      </div>
+
+      <div id="status-msg" class="status-msg"></div>
+
+      <div id="progress-container" class="progress-container" style="display:none;">
+        <div class="progress-bar"><div id="progress-fill" class="progress-fill"></div></div>
+        <div class="progress-info">
+          <span id="current-track-name" class="current-track-name">Processing...</span>
+          <span id="progress-text" class="progress-text">0 / 0</span>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>Suno AI Studio Pro • Created by <a href="https://t.me/S3thtafe" target="_blank" rel="noopener noreferrer" class="author-tag" title="Telegram: @S3THTAFE (AZT-SETH JONNY)">AZT-SETH JONNY ↗</a></span>
+    </footer>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

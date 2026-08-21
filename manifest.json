@@ -1,0 +1,59 @@
+{
+  "manifest_version": 3,
+  "name": "Suno AI Multi-WAV Downloader & Studio Pro",
+  "version": "6.0",
+  "author": "AZT-SETH JONNY",
+  "description": "Professional studio toolkit for Suno AI: Auto-scan, batch multi-download as 16-bit/24-bit WAV, in-popup audio preview, lyrics export, and upload scrambler.",
+  "permissions": [
+    "downloads",
+    "storage",
+    "activeTab",
+    "scripting",
+    "sidePanel",
+    "tabs"
+  ],
+  "side_panel": {
+    "default_path": "popup.html"
+  },
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Suno AI Studio Pro",
+    "default_icon": {
+      "16": "icon16.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  },
+  "host_permissions": [
+    "*://suno.com/*",
+    "*://*.suno.com/*",
+    "*://suno.ai/*",
+    "*://*.suno.ai/*",
+    "*://app.suno.ai/*",
+    "*://cdn1.suno.ai/*",
+    "*://cdn2.suno.ai/*",
+    "*://audiopipe.suno.ai/*",
+    "*://studio-api.suno.ai/*",
+    "*://api.suno.ai/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "*://suno.com/*",
+        "*://*.suno.com/*",
+        "*://suno.ai/*",
+        "*://*.suno.ai/*",
+        "*://app.suno.ai/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    }
+  ]
+}
