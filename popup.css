@@ -410,6 +410,123 @@ textarea {
   text-align: center;
 }
 
+/* 📁 Live Workspace Download Status Dashboard */
+.workspace-status-card {
+  background: linear-gradient(145deg, rgba(35, 24, 28, 0.95), rgba(20, 14, 17, 0.98));
+  border: 1px solid rgba(224, 169, 109, 0.3);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+}
+
+.ws-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ws-title-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ws-icon {
+  font-size: 14px;
+}
+
+.ws-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f4e9dc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-badge {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  transition: all 0.3s ease;
+}
+
+.ws-badge.done {
+  background: rgba(46, 213, 115, 0.15);
+  color: #2ed573;
+  border: 1px solid #2ed573;
+  box-shadow: 0 0 10px rgba(46, 213, 115, 0.3);
+}
+
+.ws-badge.pending {
+  background: rgba(255, 159, 67, 0.15);
+  color: #ff9f43;
+  border: 1px solid #ff9f43;
+  box-shadow: 0 0 10px rgba(255, 159, 67, 0.3);
+}
+
+.ws-badge.generating {
+  background: rgba(112, 161, 255, 0.15);
+  color: #70a1ff;
+  border: 1px solid #70a1ff;
+  animation: pulse 1.5s infinite;
+}
+
+.ws-progress-track {
+  width: 100%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.ws-progress-bar {
+  height: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #ff9f43, #2ed573);
+  transition: width 0.4s ease;
+}
+
+.ws-stats-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ws-stat-text {
+  font-size: 10px;
+  color: #a39589;
+  font-weight: 600;
+}
+
+.ws-quick-btn {
+  background: linear-gradient(135deg, #ff4757, #ff6b81);
+  color: #fff;
+  border: none;
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(255, 71, 87, 0.4);
+  transition: all 0.2s ease;
+}
+
+.ws-quick-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(255, 71, 87, 0.6);
+}
+
 /* Status Box */
 .status-box {
   background: rgba(26, 18, 21, 0.8);

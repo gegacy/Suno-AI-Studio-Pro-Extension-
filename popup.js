@@ -32,6 +32,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const exportCatalogBtn = document.getElementById('export-catalog-btn');
   const exportZipBtn = document.getElementById('export-zip-btn');
   const workspaceNameDisplay = document.getElementById('workspace-name-display');
+  const wsDisplayName = document.getElementById('ws-display-name');
+  const wsDownloadBadge = document.getElementById('ws-download-badge');
+  const wsDownloadProgressBar = document.getElementById('ws-download-progress-bar');
+  const wsStatDetail = document.getElementById('ws-stat-detail');
+  const wsQuickDownloadBtn = document.getElementById('ws-quick-download-btn');
   const sidepanelToggleBtn = document.getElementById('sidepanel-toggle-btn');
   const settingsToggleBtn = document.getElementById('settings-toggle-btn');
   const settingsPanel = document.getElementById('settings-panel');
@@ -401,6 +406,43 @@ document.addEventListener('DOMContentLoaded', () => {
     if (dlSelectedBtn) {
       dlSelectedBtn.disabled = selected === 0;
     }
+
+    // 📁 Update Live Workspace Download Status Dashboard
+    if (wsDisplayName) {
+      wsDisplayName.textContent = currentWorkspaceName || 'Active Workspace';
+    }
+
+    const pct = totalAll > 0 ? Math.round((totalDownloaded / totalAll) * 100) : 0;
+
+    if (wsDownloadProgressBar) {
+      wsDownloadProgressBar.style.width = `${pct}%`;
+    }
+
+    if (wsStatDetail) {
+      wsStatDetail.textContent = `${totalDownloaded} of ${totalAll} tracks downloaded (${pct}% complete)`;
+    }
+
+    if (wsDownloadBadge) {
+      if (totalAll === 0) {
+        wsDownloadBadge.className = 'ws-badge';
+        wsDownloadBadge.textContent = '⚪ No Tracks';
+      } else if (totalDownloaded === totalAll && totalAll > 0) {
+        wsDownloadBadge.className = 'ws-badge done';
+        wsDownloadBadge.textContent = `🟢 ALL DONE (${totalDownloaded}/${totalAll} SAVED)`;
+      } else {
+        wsDownloadBadge.className = 'ws-badge pending';
+        wsDownloadBadge.textContent = `⚡ ${totalNew} PENDING (${totalDownloaded}/${totalAll} SAVED)`;
+      }
+    }
+
+    if (wsQuickDownloadBtn) {
+      if (totalNew > 0) {
+        wsQuickDownloadBtn.style.display = 'block';
+        wsQuickDownloadBtn.textContent = `⚡ Download ${totalNew} Pending (WAV)`;
+      } else {
+        wsQuickDownloadBtn.style.display = 'none';
+      }
+    }
   }
 
   function getFilteredTracks() {
@@ -471,12 +513,22 @@ document.addEventListener('DOMContentLoaded', () => {
       const item = document.createElement('div');
       item.className = `track-item ${track.selected ? 'checked' : ''} ${isPlaying ? 'playing' : ''} ${track.isDownloaded ? 'is-downloaded' : ''}`;
 
+      const isReady = track.audioUrl && track.audioUrl.length > 5 && !track.audioUrl.includes('placeholder');
+      let statusBadgeHtml = '';
+      if (track.isDownloaded) {
+        statusBadgeHtml = '<span class="status-badge saved" style="background: rgba(46, 213, 115, 0.2); color: #2ed573; border: 1px solid rgba(46, 213, 115, 0.4);">✅ Saved</span>';
+      } else if (isReady) {
+        statusBadgeHtml = '<span class="status-badge new" style="background: rgba(255, 159, 67, 0.2); color: #ff9f43; border: 1px solid rgba(255, 159, 67, 0.4);">⚡ Ready</span>';
+      } else {
+        statusBadgeHtml = '<span class="status-badge generating" style="background: rgba(112, 161, 255, 0.2); color: #70a1ff; border: 1px solid rgba(112, 161, 255, 0.4);">⏳ Generating</span>';
+      }
+
       item.innerHTML = `
         <input type="checkbox" class="track-cb" data-index="${index}" ${track.selected ? 'checked' : ''}>
         <div class="track-info">
           <div class="track-title-row">
             <span class="track-title" title="${track.title || 'Suno Track'}">${track.title || 'Suno Track'}</span>
-            ${track.isDownloaded ? '<span class="status-badge saved">✅ Saved</span>' : '<span class="status-badge new">✨ New</span>'}
+            ${statusBadgeHtml}
             ${track.bpm ? `<span class="track-badge bpm" title="Detected Tempo">⚡ ${track.bpm} BPM</span>` : ''}
             ${track.key ? `<span class="track-badge key" title="Detected Musical Key">🎵 ${track.key}</span>` : ''}
           </div>
@@ -564,6 +616,17 @@ document.addEventListener('DOMContentLoaded', () => {
       const visible = getFilteredTracks();
       visible.forEach(t => (t.selected = isChecked));
       renderTrackList();
+    });
+  }
+
+  // 1-Click Download Pending Tracks from Workspace Card
+  if (wsQuickDownloadBtn) {
+    wsQuickDownloadBtn.addEventListener('click', () => {
+      detectedTracks.forEach(t => {
+        t.selected = !t.isDownloaded;
+      });
+      renderTrackList();
+      downloadAllSelected();
     });
   }
 

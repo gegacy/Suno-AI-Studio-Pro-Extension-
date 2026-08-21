@@ -235,8 +235,28 @@
       </div>
     </div>
 
+    <!-- 📁 Live Workspace Download Status Dashboard -->
+    <div class="workspace-status-card" id="workspace-status-card">
+      <div class="ws-card-header">
+        <div class="ws-title-group">
+          <span class="ws-icon">📁</span>
+          <span class="ws-name" id="ws-display-name">Active Workspace</span>
+        </div>
+        <span class="ws-badge" id="ws-download-badge">⚪ Scanning...</span>
+      </div>
+
+      <div class="ws-progress-track">
+        <div class="ws-progress-bar" id="ws-download-progress-bar" style="width: 0%;"></div>
+      </div>
+
+      <div class="ws-stats-row">
+        <span class="ws-stat-text" id="ws-stat-detail">0 / 0 tracks downloaded</span>
+        <button id="ws-quick-download-btn" class="ws-quick-btn" style="display:none;">⚡ 1-Click Download Pending (WAV)</button>
+      </div>
+    </div>
+
     <!-- Quick Status Banner -->
-    <div class="status-box">
+    <div class="status-box" style="margin-top: 4px;">
       <div class="status-row">
         <span class="dot active"></span>
         <span class="status-text" id="scan-status">Scanning workspace tracks...</span>
