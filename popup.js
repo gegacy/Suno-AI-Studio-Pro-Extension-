@@ -2536,6 +2536,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const creatorProgressBox = document.getElementById('creator-progress-box');
   const creatorProgressFill = document.getElementById('creator-progress-fill');
   const creatorStatusText = document.getElementById('creator-status-text');
+  const creatorAutoDownloadCb = document.getElementById('creator-auto-download-cb');
 
   async function resolveReferenceSongDNA(rawRef) {
     if (!rawRef) return { title: 'Studio Masterpiece', genre: 'melodic contemporary R&B pop ballad', artist: 'Artist' };
@@ -3593,16 +3594,23 @@ Pieces of you... still remain...
 
       if (creatorProgressFill) creatorProgressFill.style.width = '100%';
       if (creatorStatusText) creatorStatusText.textContent = `🎉 Auto-Created ${songCount} songs for album "${albumName}"!`;
-      setStatus(`🎉 Batch Auto-Create finished! ${songCount} songs created on Suno. Rescanning...`, 'success');
+      setStatus(`🎉 Batch Auto-Create finished! ${songCount} songs created on Suno.`, 'success');
 
-      // Save album name setting
+      // Save album name setting  
       currentWorkspaceName = albumName;
       if (workspaceNameDisplay) workspaceNameDisplay.textContent = `📁 ${albumName}`;
       chrome.storage.local.set({ suno_cached_ws_name: albumName });
 
-      await new Promise(r => setTimeout(r, 3000));
       refreshCreditBadge();
-      runSmartScan();
+
+      // Check if auto-download is enabled
+      if (creatorAutoDownloadCb && creatorAutoDownloadCb.checked) {
+        if (creatorStatusText) creatorStatusText.textContent = `⏳ Monitoring Suno audio rendering... Auto-download will begin when tracks are ready!`;
+        startAutoDownloadMonitor(songCount);
+      } else {
+        await new Promise(r => setTimeout(r, 2000));
+        runSmartScan();
+      }
     } catch (err) {
       console.error('[Batch Auto Create Error]', err);
       if (creatorStatusText) creatorStatusText.textContent = `❌ Error: ${err.message}`;
@@ -3610,6 +3618,52 @@ Pieces of you... still remain...
     } finally {
       if (creatorGenerateBtn) creatorGenerateBtn.disabled = false;
     }
+  }
+
+  function startAutoDownloadMonitor(expectedSongs) {
+    let attempts = 0;
+    const maxAttempts = 35; // 35 * 4s = 140s max polling duration
+
+    const monitorInterval = setInterval(async () => {
+      attempts++;
+      const elapsedSec = attempts * 4;
+      if (creatorStatusText) {
+        creatorStatusText.textContent = `⏳ Suno AI generating audio (${elapsedSec}s)... (Will auto-download WAVs when ready!)`;
+      }
+
+      await runSmartScan();
+
+      // Find new tracks that have valid audio URLs
+      const readyNewTracks = detectedTracks.filter(t => !t.isDownloaded && t.audioUrl && t.audioUrl.length > 5 && !t.audioUrl.includes('placeholder'));
+
+      // If all expected takes are ready or after 24s if tracks are ready
+      if (readyNewTracks.length >= (expectedSongs * 2) || (attempts >= 6 && readyNewTracks.length >= expectedSongs)) {
+        clearInterval(monitorInterval);
+        if (creatorStatusText) {
+          creatorStatusText.textContent = `🚀 Audio ready! Starting automatic WAV download with mastering for ${readyNewTracks.length} tracks...`;
+        }
+        setStatus(`🚀 Starting automatic WAV download for ${readyNewTracks.length} completed tracks!`, 'success');
+
+        // Select all newly completed tracks
+        detectedTracks.forEach(t => {
+          if (!t.isDownloaded && t.audioUrl && t.audioUrl.length > 5) {
+            t.selected = true;
+          } else {
+            t.selected = false;
+          }
+        });
+        renderTrackList();
+
+        setTimeout(() => {
+          downloadAllSelected();
+        }, 1200);
+      } else if (attempts >= maxAttempts) {
+        clearInterval(monitorInterval);
+        if (creatorStatusText) {
+          creatorStatusText.textContent = `⚡ Suno synthesis is finishing up. Click "1-Click Download" once ready!`;
+        }
+      }
+    }, 4000);
   }
 
   if (creatorGenerateBtn) {
