@@ -1476,12 +1476,20 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
               }
             }
+
+            // If API returned the exact workspace list, return immediately without corrupting with outside player/avatar DOM items!
+            if (workingEndpoint && collectedMap.size > 0) {
+              return { items: Array.from(collectedMap.values()), wsName };
+            }
           } catch (e) {}
 
-          // METHOD 2: Advanced Deep DOM & React Synthetic State Harvesting
+          // METHOD 2: Scoped DOM & React Synthetic State Harvesting (Only if API failed)
           function harvestDOM() {
-            // 1. Check direct song links
-            document.querySelectorAll('a[href*="/song/"]').forEach(a => {
+            const scope = document.querySelector('[data-testid="playlist-tracks"], [class*="playlist"], [class*="workspace"], main') || document.body;
+
+            // 1. Check direct song links strictly inside playlist / workspace scope
+            scope.querySelectorAll('a[href*="/song/"]').forEach(a => {
+              if (a.closest('footer, [class*="player" i], [data-testid*="player" i], [class*="avatar" i]')) return;
               const m = a.href.match(/\/song\/([a-f0-9-]+)/i);
               if (m && m[1] && !collectedMap.has(m[1])) {
                 let title = '';
@@ -1499,8 +1507,9 @@ document.addEventListener('DOMContentLoaded', () => {
               }
             });
 
-            // 2. Check images and media with UUIDs in CDN paths
-            document.querySelectorAll('img[src*="cdn1.suno.ai"], img[src*="image.suno.ai"], img[src*="cdn2.suno.ai"], audio[src*="cdn1.suno.ai"], audio[src*="cdn2.suno.ai"]').forEach(mediaEl => {
+            // 2. Check images strictly inside workspace rows
+            scope.querySelectorAll('img[src*="cdn1.suno.ai"], img[src*="image.suno.ai"], img[src*="cdn2.suno.ai"]').forEach(mediaEl => {
+              if (mediaEl.closest('footer, [class*="player" i], [data-testid*="player" i], [class*="avatar" i]')) return;
               const src = mediaEl.src || '';
               const m = src.match(/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})/i);
               if (m && m[1] && !collectedMap.has(m[1])) {
@@ -1510,44 +1519,18 @@ document.addEventListener('DOMContentLoaded', () => {
                   const tEl = row.querySelector('[class*="title"], [class*="Title"], h3, h4, span');
                   if (tEl) title = tEl.textContent.trim();
                 }
-                collectedMap.set(m[1], {
-                  uuid: m[1],
-                  title: title || `Suno_${m[1].substring(0, 8)}`,
-                  targetUrl: `https://cdn1.suno.ai/${m[1]}.mp3`
-                });
-              }
-            });
-
-            // 3. React Fiber & Props Inspection (Directly reads active in-memory track objects)
-            try {
-              const candidateEls = document.querySelectorAll('[data-testid*="song"], [class*="Song"], [class*="song"], [role="row"], [class*="track"]');
-              for (const el of candidateEls) {
-                for (const k in el) {
-                  if (k.startsWith('__reactFiber$') || k.startsWith('__reactProps$')) {
-                    const node = el[k];
-                    const crawl = (obj, depth = 0) => {
-                      if (!obj || depth > 4) return;
-                      const c = obj.clip || obj.song || obj.item;
-                      if (c && c.id && typeof c.id === 'string' && c.id.length === 36 && !collectedMap.has(c.id)) {
-                        collectedMap.set(c.id, {
-                          uuid: c.id,
-                          title: c.title || c.metadata?.prompt?.substring(0, 30) || `Suno_${c.id.substring(0, 8)}`,
-                          tags: c.metadata?.tags || '',
-                          prompt: c.metadata?.prompt || '',
-                          targetUrl: c.audio_url || `https://cdn1.suno.ai/${c.id}.mp3`
-                        });
-                      }
-                      if (obj.memoizedProps) crawl(obj.memoizedProps, depth + 1);
-                      if (obj.return) crawl(obj.return, depth + 1);
-                    };
-                    crawl(node);
-                  }
+                if (title && !title.toLowerCase().includes('avatar') && !title.toLowerCase().includes('logo')) {
+                  collectedMap.set(m[1], {
+                    uuid: m[1],
+                    title: title || `Suno_${m[1].substring(0, 8)}`,
+                    targetUrl: `https://cdn1.suno.ai/${m[1]}.mp3`
+                  });
                 }
               }
-            } catch (fiberErr) {}
+            });
           }
 
-          // Persistent Multi-Pass Deep Auto-Scan (Auto-scans until 100% full and done)
+          // Fallback Multi-Pass Scroll only if API didn't return list
           const findScrollables = () => Array.from(document.querySelectorAll('*')).filter(el => {
             const style = window.getComputedStyle(el);
             return (style.overflowY === 'auto' || style.overflowY === 'scroll') && el.scrollHeight > el.clientHeight;
@@ -1556,56 +1539,13 @@ document.addEventListener('DOMContentLoaded', () => {
           let scrollTargets = findScrollables();
           if (scrollTargets.length === 0) scrollTargets = [document.documentElement, document.body];
 
-          let lastCount = 0;
-          let settledAttempts = 0;
-          const maxPasses = 300; // Allows scanning up to 5,000+ tracks completely
-
-          for (let pass = 0; pass < maxPasses; pass++) {
+          for (let pass = 0; pass < 30; pass++) {
             harvestDOM();
-
-            // Ingest any newly streamed clips from content.js interceptor
-            try {
-              const liveClips = window.__SUNO_CAPTURED_CLIPS__ || JSON.parse(localStorage.getItem("suno_captured_clips_store") || "{}");
-              for (const id in liveClips) {
-                if (liveClips[id] && !collectedMap.has(id)) {
-                  collectedMap.set(id, liveClips[id]);
-                }
-              }
-            } catch (e) {}
-
-            const currentCount = collectedMap.size;
-
-            scrollTargets = findScrollables();
-            if (scrollTargets.length === 0) scrollTargets = [document.documentElement, document.body];
-
-            const primaryContainer = scrollTargets[0];
-            const isAtBottom = (primaryContainer.scrollHeight - primaryContainer.scrollTop - primaryContainer.clientHeight) < 80;
-
-            if (currentCount === lastCount) {
-              settledAttempts++;
-              // Only exit when stuck at the absolute bottom of the container for 8 consecutive attempts (2.4s of quiet)
-              if (settledAttempts >= 8 && isAtBottom && pass > 15) {
-                break;
-              }
-            } else {
-              settledAttempts = 0;
-              lastCount = currentCount;
-            }
-
-            // Scroll down step
-            scrollTargets.forEach(el => {
-              el.scrollTop += 1800;
-              el.dispatchEvent(new WheelEvent('wheel', { deltaY: 1800, bubbles: true }));
-              el.dispatchEvent(new Event('scroll', { bubbles: true }));
-            });
-            window.scrollBy(0, 1800);
-
-            // Wait 300ms when at bottom to let React & network stream the next batch, 150ms during scrolling
-            const waitTime = isAtBottom ? 300 : 150;
-            await new Promise(r => setTimeout(r, waitTime));
+            scrollTargets.forEach(el => { el.scrollTop += 1200; });
+            window.scrollBy(0, 1200);
+            await new Promise(r => setTimeout(r, 100));
           }
           
-          // Reset scroll smoothly back to the top
           window.scrollTo(0, 0);
           scrollTargets.forEach(el => { el.scrollTop = 0; });
           harvestDOM();
