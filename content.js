@@ -1,6 +1,11 @@
 (function () {
   "use strict";
 
+  // Instant cleanup of any lingering on-page status badges
+  try {
+    document.querySelectorAll('.suno-studio-ws-badge, [class*="suno-ws-badge"]').forEach(el => el.remove());
+  } catch(e) {}
+
   console.log(
     "%c[Suno AI Studio Pro v6.0] Created by AZT-SETH JONNY — Master Engine Active",
     "color:#e0a96d;font-weight:bold;font-size:15px;text-shadow: 0 0 10px rgba(224,169,109,0.5);"
