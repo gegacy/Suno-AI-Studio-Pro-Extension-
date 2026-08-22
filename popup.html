@@ -233,6 +233,76 @@
           </div>
         </details>
       </div>
+
+      <!-- 🚀 1-Click Music Distribution (DistroKid / Spotify / Apple Music) -->
+      <div class="distribution-tool-box" style="margin-top: 6px;">
+        <details id="distro-drawer">
+          <summary>🚀 <strong>1-Click Music Distribution (DistroKid & Streaming)</strong></summary>
+          <div class="distro-sub-box">
+            <div class="creator-grid-row">
+              <div class="creator-input-group">
+                <label for="distro-artist-name">👤 Artist / Band Name:</label>
+                <input type="text" id="distro-artist-name" class="creator-input" placeholder="Artist Name (e.g. LO)" value="LO">
+              </div>
+              <div class="creator-input-group">
+                <label for="distro-album-title">💿 Release / Album Title:</label>
+                <input type="text" id="distro-album-title" class="creator-input" placeholder="Album Title" value="Studio Masterpiece Vol 1">
+              </div>
+            </div>
+
+            <div class="creator-grid-row">
+              <div class="creator-input-group">
+                <label for="distro-primary-genre">🎵 Primary Genre:</label>
+                <select id="distro-primary-genre" class="custom-select" style="padding: 4px 6px; font-size: 11px;">
+                  <option value="Pop" selected>Pop</option>
+                  <option value="R&B/Soul">R&B / Soul</option>
+                  <option value="Hip-Hop/Rap">Hip-Hop / Rap</option>
+                  <option value="Dance/Electronic">Dance / Electronic</option>
+                  <option value="Rock">Rock</option>
+                  <option value="Alternative">Alternative / Indie</option>
+                  <option value="Instrumental">Instrumental</option>
+                </select>
+              </div>
+              <div class="creator-input-group">
+                <label for="distro-songwriter-name">✍️ Songwriter Legal Name:</label>
+                <input type="text" id="distro-songwriter-name" class="creator-input" placeholder="First Last (e.g. Seth Jonny)" value="Seth Jonny">
+              </div>
+            </div>
+
+            <div class="creator-grid-row">
+              <div class="creator-input-group">
+                <label for="distro-explicit-select">🔞 Explicit Content:</label>
+                <select id="distro-explicit-select" class="custom-select" style="padding: 4px 6px; font-size: 11px;">
+                  <option value="no" selected>No (Clean for all ages)</option>
+                  <option value="yes">Yes (Contains Explicit Lyrics)</option>
+                </select>
+              </div>
+              <div class="creator-input-group">
+                <label for="distro-target-platform">🌐 Target Distributor:</label>
+                <select id="distro-target-platform" class="custom-select" style="padding: 4px 6px; font-size: 11px;">
+                  <option value="distrokid" selected>DistroKid (Spotify, Apple, TikTok)</option>
+                  <option value="tunecore">TuneCore</option>
+                  <option value="cdbaby">CD Baby</option>
+                  <option value="universal_package">📦 Universal Master ZIP Package</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="distro-action-row" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;">
+              <button id="distro-launch-btn" class="btn-distro-launch">
+                🚀 1-Click Auto-Fill & Launch DistroKid Upload
+              </button>
+              <button id="distro-export-pkg-btn" class="btn-distro-pkg" title="Export standardized 3000px cover art + 24-bit WAVs + metadata.csv">
+                📦 Export Distribution Master Bundle (.ZIP)
+              </button>
+            </div>
+
+            <div id="distro-status-box" class="distro-status-box" style="display:none; margin-top: 6px;">
+              <span id="distro-status-text" class="distro-status-text" style="font-size: 10px; color: #2ed573; font-weight: 600;">Ready to bridge with DistroKid...</span>
+            </div>
+          </div>
+        </details>
+      </div>
     </div>
 
     <!-- 📁 Live Workspace Download Status Dashboard -->

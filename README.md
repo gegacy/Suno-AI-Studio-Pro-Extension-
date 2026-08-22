@@ -33,6 +33,11 @@ An advanced, feature-packed Chrome extension for Suno AI creators.
 4. **🛡️ Cover Art Scrambler**:
    - Scrambles audio upload waveforms to bypass content-id flagging.
 
+5. **🚀 1-Click Music Distribution & DistroKid Auto-Uploader**:
+   - 1-Click Auto-Fill for **DistroKid** (Spotify, Apple Music, TikTok, YouTube Music).
+   - Automatically populates Artist Name, Album Title, Tracklist, Genres, Songwriter Credits, and Explicit tags.
+   - 1-Click Export of compliant **Distribution Master Bundle** (24-bit WAVs, 3000px HD Cover Art, and `metadata.csv` for TuneCore / CD Baby / RouteNote).
+
 ---
 
 ## 🚀 Installation

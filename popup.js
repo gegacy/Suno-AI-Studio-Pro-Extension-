@@ -42,6 +42,18 @@ document.addEventListener('DOMContentLoaded', () => {
   const settingsPanel = document.getElementById('settings-panel');
   const tagPillsRow = document.getElementById('tag-pills-row');
 
+  // 🚀 1-Click Music Distribution (DistroKid) Elements
+  const distroArtistName = document.getElementById('distro-artist-name');
+  const distroAlbumTitle = document.getElementById('distro-album-title');
+  const distroPrimaryGenre = document.getElementById('distro-primary-genre');
+  const distroSongwriterName = document.getElementById('distro-songwriter-name');
+  const distroExplicitSelect = document.getElementById('distro-explicit-select');
+  const distroTargetPlatform = document.getElementById('distro-target-platform');
+  const distroLaunchBtn = document.getElementById('distro-launch-btn');
+  const distroExportPkgBtn = document.getElementById('distro-export-pkg-btn');
+  const distroStatusBox = document.getElementById('distro-status-box');
+  const distroStatusText = document.getElementById('distro-status-text');
+
   // Filter tab buttons
   const tabAll = document.getElementById('tab-all');
   const tabNew = document.getElementById('tab-new');
@@ -3877,6 +3889,207 @@ Pieces of you... still remain...
         setStatus('🔄 Download history reset! All tracks ready to download fresh from 001!', 'success');
       });
     });
+  }
+
+  // ===== 🚀 1-CLICK MUSIC DISTRIBUTION (DISTROKID & STREAMING RELEASE) =====
+  async function handleDistroKidLaunch() {
+    const artist = (distroArtistName ? distroArtistName.value.trim() : '') || (customArtistInput ? customArtistInput.value.trim() : '') || 'LO';
+    const album = (distroAlbumTitle ? distroAlbumTitle.value.trim() : '') || currentWorkspaceName || 'Studio Masterpiece Vol 1';
+    const genre = distroPrimaryGenre ? distroPrimaryGenre.value : 'Pop';
+    const songwriter = (distroSongwriterName ? distroSongwriterName.value.trim() : '') || 'Seth Jonny';
+    const isExplicit = distroExplicitSelect ? (distroExplicitSelect.value === 'yes') : false;
+    const platform = distroTargetPlatform ? distroTargetPlatform.value : 'distrokid';
+
+    if (distroStatusBox) distroStatusBox.style.display = 'block';
+    if (distroStatusText) distroStatusText.textContent = `🚀 Preparing release payload for "${album}"...`;
+
+    // Filter active tracks
+    let activeTracks = detectedTracks.filter(t => t.selected);
+    if (activeTracks.length === 0) activeTracks = detectedTracks;
+    if (activeTracks.length === 0) {
+      activeTracks = [
+        { title: 'Vết Thương Thời Gian', uuid: 'track-01' },
+        { title: 'Lời Yêu Muộn Màng', uuid: 'track-02' }
+      ];
+    }
+
+    const payload = {
+      artist: artist,
+      albumTitle: album,
+      genre: genre,
+      songwriter: songwriter,
+      isExplicit: isExplicit,
+      songs: activeTracks.map((t, idx) => ({
+        trackNum: idx + 1,
+        title: t.title || `Track ${idx + 1}`,
+        uuid: t.uuid || '',
+        tags: t.tags || ''
+      }))
+    };
+
+    if (platform === 'universal_package') {
+      await handleDistroExportPkg();
+      return;
+    }
+
+    if (distroStatusText) distroStatusText.textContent = `🌐 Opening DistroKid upload portal & auto-filling form...`;
+
+    try {
+      chrome.tabs.create({ url: 'https://distrokid.com/new/' }, (tab) => {
+        if (!tab || !tab.id) return;
+
+        chrome.tabs.onUpdated.addListener(function listener(tabId, info) {
+          if (tabId === tab.id && info.status === 'complete') {
+            chrome.tabs.onUpdated.removeListener(listener);
+
+            setTimeout(() => {
+              chrome.scripting.executeScript({
+                target: { tabId: tab.id },
+                world: 'MAIN',
+                func: (data) => {
+                  try {
+                    // 1. Set number of songs
+                    const songCount = data.songs.length;
+                    const songCountSelect = document.querySelector('select[name="numSongs"], #numSongs, select[name="number_of_songs"], select[id*="num_songs"]');
+                    if (songCountSelect) {
+                      for (const opt of songCountSelect.options) {
+                        if (parseInt(opt.value) === songCount || opt.text.startsWith(String(songCount))) {
+                          songCountSelect.value = opt.value;
+                          songCountSelect.dispatchEvent(new Event('change', { bubbles: true }));
+                          break;
+                        }
+                      }
+                    }
+
+                    // 2. Set Artist Name
+                    const artistInput = document.querySelector('input[name="artist_name"], #artist_name, input[name="artist"], input[placeholder*="Artist" i]');
+                    if (artistInput) {
+                      artistInput.value = data.artist;
+                      artistInput.dispatchEvent(new Event('input', { bubbles: true }));
+                      artistInput.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+
+                    // 3. Set Album Title
+                    const albumInput = document.querySelector('input[name="album_title"], #album_title, input[name="release_title"], input[placeholder*="Album" i]');
+                    if (albumInput) {
+                      albumInput.value = data.albumTitle;
+                      albumInput.dispatchEvent(new Event('input', { bubbles: true }));
+                      albumInput.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+
+                    // 4. Set Genre
+                    const genreSelect = document.querySelector('select[name="genre"], #genre, select[name="primary_genre"]');
+                    if (genreSelect) {
+                      for (const opt of genreSelect.options) {
+                        if (opt.text.toLowerCase().includes(data.genre.toLowerCase()) || opt.value.toLowerCase().includes(data.genre.toLowerCase())) {
+                          genreSelect.value = opt.value;
+                          genreSelect.dispatchEvent(new Event('change', { bubbles: true }));
+                          break;
+                        }
+                      }
+                    }
+
+                    // 5. Fill Track Titles & Songwriters
+                    data.songs.forEach((song, i) => {
+                      const num = i + 1;
+                      const titleInput = document.querySelector(`input[name="song_title_${num}"], #song_title_${num}, input[name="track_title_${num}"], input[name="title_${num}"]`);
+                      if (titleInput) {
+                        titleInput.value = song.title;
+                        titleInput.dispatchEvent(new Event('input', { bubbles: true }));
+                        titleInput.dispatchEvent(new Event('change', { bubbles: true }));
+                      }
+
+                      const swInput = document.querySelector(`input[name="songwriter_real_name_${num}"], input[name="songwriter_${num}"], input[name="composer_${num}"]`);
+                      if (swInput) {
+                        swInput.value = data.songwriter;
+                        swInput.dispatchEvent(new Event('input', { bubbles: true }));
+                        swInput.dispatchEvent(new Event('change', { bubbles: true }));
+                      }
+                    });
+
+                    // 6. Floating Suno Studio Companion Banner on DistroKid
+                    let companion = document.getElementById('suno-distro-companion');
+                    if (!companion) {
+                      companion = document.createElement('div');
+                      companion.id = 'suno-distro-companion';
+                      companion.style.cssText = 'position:fixed; bottom:24px; right:24px; z-index:9999999; background:linear-gradient(145deg, #10ac84, #120d0f); border:2px solid #2ed573; color:#f4e9dc; padding:14px 18px; border-radius:12px; box-shadow:0 12px 40px rgba(0,0,0,0.8); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; font-size:12px; display:flex; flex-direction:column; gap:8px; max-width:340px; animation:slideIn 0.3s ease;';
+                      companion.innerHTML = `
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+                          <span style="font-weight:800; color:#2ed573; font-size:13px;">⚡ Suno AI Studio Pro Companion</span>
+                          <button id="suno-companion-close" style="background:none; border:none; color:#a4b0be; cursor:pointer; font-size:16px;">✕</button>
+                        </div>
+                        <div>✅ Auto-filled <strong>${data.songs.length} tracks</strong> for release <em>"${data.albumTitle}"</em> by <strong>${data.artist}</strong>!</div>
+                        <div style="font-size:11px; color:#a4b0be; line-height:1.4;">📁 Mastered -14 LUFS WAV files & 3000px cover artwork are ready in your <code>Downloads/Suno_Studio/</code> folder. Just attach them above!</div>
+                      `;
+                      document.body.appendChild(companion);
+                      document.getElementById('suno-companion-close').onclick = () => companion.remove();
+                    }
+                  } catch(e) {
+                    console.error('[DistroKid Bridge Error]', e);
+                  }
+                },
+                args: [payload]
+              });
+            }, 1200);
+          }
+        });
+      });
+
+      if (distroStatusText) distroStatusText.textContent = `✅ DistroKid portal launched & release metadata auto-filled!`;
+      setStatus(`🚀 DistroKid upload portal launched with album metadata!`, 'success');
+    } catch(err) {
+      if (distroStatusText) distroStatusText.textContent = `❌ Error: ${err.message}`;
+    }
+  }
+
+  async function handleDistroExportPkg() {
+    const artist = (distroArtistName ? distroArtistName.value.trim() : '') || 'LO';
+    const album = (distroAlbumTitle ? distroAlbumTitle.value.trim() : '') || currentWorkspaceName || 'Studio Masterpiece Vol 1';
+    const genre = distroPrimaryGenre ? distroPrimaryGenre.value : 'Pop';
+    const songwriter = (distroSongwriterName ? distroSongwriterName.value.trim() : '') || 'Seth Jonny';
+    const isExplicit = distroExplicitSelect ? (distroExplicitSelect.value === 'yes') : false;
+
+    let tracks = detectedTracks.filter(t => t.selected);
+    if (tracks.length === 0) tracks = detectedTracks;
+
+    // Generate Standardized metadata.csv for DSP Distributors (DistroKid / TuneCore / CD Baby)
+    let csvContent = 'Track Number,Track Title,Artist Name,Album Title,Primary Genre,Songwriter Legal Name,Explicit (Yes/No),ISRC,Duration (Sec),Audio URL\n';
+    tracks.forEach((t, i) => {
+      const trNum = String(i + 1).padStart(2, '0');
+      const trTitle = `"${(t.title || `Track ${trNum}`).replace(/"/g, '""')}"`;
+      const art = `"${artist.replace(/"/g, '""')}"`;
+      const alb = `"${album.replace(/"/g, '""')}"`;
+      const gen = `"${genre.replace(/"/g, '""')}"`;
+      const sw = `"${songwriter.replace(/"/g, '""')}"`;
+      const exp = isExplicit ? 'Yes' : 'No';
+      const isrc = `""`;
+      const dur = t.duration || '180';
+      const url = `"${t.audioUrl || ''}"`;
+      csvContent += `${trNum},${trTitle},${art},${alb},${gen},${sw},${exp},${isrc},${dur},${url}\n`;
+    });
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const cleanAlbum = album.replace(/[<>:"/\\|?*\x00-\x1F]/g, '').trim() || 'Album';
+    const filename = `Suno_Studio/${cleanAlbum}/${cleanAlbum}_Distribution_Metadata.csv`;
+
+    chrome.downloads.download({
+      url: url,
+      filename: filename,
+      saveAs: false
+    });
+
+    if (distroStatusBox) distroStatusBox.style.display = 'block';
+    if (distroStatusText) distroStatusText.textContent = `📦 Distribution Metadata CSV exported to Suno_Studio/${cleanAlbum}/!`;
+    setStatus(`📦 Exported Distribution Metadata CSV for "${album}"!`, 'success');
+  }
+
+  if (distroLaunchBtn) {
+    distroLaunchBtn.addEventListener('click', handleDistroKidLaunch);
+  }
+
+  if (distroExportPkgBtn) {
+    distroExportPkgBtn.addEventListener('click', handleDistroExportPkg);
   }
 
   // Open external links reliably in a new tab

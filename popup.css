@@ -378,6 +378,68 @@ textarea {
   transform: none;
 }
 
+/* 🚀 Music Distribution Tool Box */
+.distribution-tool-box details {
+  background: rgba(112, 161, 255, 0.05);
+  border: 1px solid rgba(112, 161, 255, 0.25);
+  border-radius: 8px;
+  overflow: hidden;
+  transition: all 0.2s ease;
+}
+
+.distribution-tool-box details[open] {
+  background: rgba(20, 22, 30, 0.95);
+  border-color: #70a1ff;
+  box-shadow: 0 4px 18px rgba(112, 161, 255, 0.15);
+}
+
+.distro-sub-box {
+  padding: 8px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid rgba(112, 161, 255, 0.15);
+}
+
+.btn-distro-launch {
+  width: 100%;
+  background: linear-gradient(135deg, #10ac84, #1dd1a1);
+  color: #0b2219;
+  border: none;
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 4px 15px rgba(29, 209, 161, 0.35);
+  transition: all 0.2s ease;
+}
+
+.btn-distro-launch:hover:not(:disabled) {
+  background: linear-gradient(135deg, #1dd1a1, #10ac84);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(29, 209, 161, 0.5);
+}
+
+.btn-distro-pkg {
+  width: 100%;
+  background: rgba(112, 161, 255, 0.12);
+  border: 1px solid rgba(112, 161, 255, 0.35);
+  color: #70a1ff;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-distro-pkg:hover {
+  background: rgba(112, 161, 255, 0.22);
+  border-color: #70a1ff;
+  color: #ffffff;
+}
+
 .creator-progress-box {
   display: flex;
   flex-direction: column;

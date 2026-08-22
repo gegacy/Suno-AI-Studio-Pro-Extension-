@@ -39,7 +39,9 @@
     "*://cdn2.suno.ai/*",
     "*://audiopipe.suno.ai/*",
     "*://studio-api.suno.ai/*",
-    "*://api.suno.ai/*"
+    "*://api.suno.ai/*",
+    "*://distrokid.com/*",
+    "*://*.distrokid.com/*"
   ],
   "content_scripts": [
     {
