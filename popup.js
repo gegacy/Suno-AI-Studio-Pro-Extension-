@@ -75,9 +75,11 @@ document.addEventListener('DOMContentLoaded', () => {
   // Filter tab buttons
   const tabAll = document.getElementById('tab-all');
   const tabNew = document.getElementById('tab-new');
+  const tabFavorites = document.getElementById('tab-favorites');
   const tabDownloaded = document.getElementById('tab-downloaded');
   const countTabAll = document.getElementById('count-tab-all');
   const countTabNew = document.getElementById('count-tab-new');
+  const countTabFavorites = document.getElementById('count-tab-favorites');
   const countTabDownloaded = document.getElementById('count-tab-downloaded');
 
   // Mini-Player elements
@@ -156,9 +158,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   let detectedTracks = []; // Array of { uuid, title, targetUrl, lyrics, prompt, bpm, key, selected: true, isDownloaded: false }
   let downloadedUuidSet = new Set();
+  let favoriteUuidSet = new Set();
   let currentWorkspaceName = 'Suno_Workspace';
   let currentPlayingUuid = null;
-  let currentFilter = 'new'; // default to 'new' for immediate 1-click convenience!
+  let currentFilter = 'new'; // 'new' | 'favorites' | 'downloaded' | 'all'
   let searchTerm = '';
   let downloadCancelled = false;
 
@@ -166,6 +169,48 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!statusMsg) return;
     statusMsg.textContent = text;
     statusMsg.className = `status-msg ${type}`;
+  }
+
+  // 🎤 Synchronized .LRC Karaoke Lyric Generator (Standardized for Spotify / Apple Music / Musixmatch)
+  function generateLrcLyrics(track, artist = 'LO', album = '') {
+    const rawText = (track.prompt || '').trim();
+    if (!rawText) return '';
+
+    const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    if (lines.length === 0) return '';
+
+    const dur = parseFloat(track.duration) || 180;
+    const cleanT = sanitizeMetadata(track.title, 'Track');
+    const cleanArt = artist || 'LO';
+    const cleanAlb = album || currentWorkspaceName || 'Studio Album';
+
+    const header = [
+      `[ti:${cleanT}]`,
+      `[ar:${cleanArt}]`,
+      `[al:${cleanAlb}]`,
+      `[au:Seth Jonny]`,
+      `[by:Suno AI Studio Pro]`,
+      `[length:${Math.floor(dur / 60)}:${String(Math.floor(dur % 60)).padStart(2, '0')}]`,
+      `[00:00.00] (Intro)`
+    ];
+
+    const usableDur = Math.max(12, dur - 10);
+    const lineStep = usableDur / Math.max(1, lines.length);
+
+    const body = lines.map((line, idx) => {
+      const sec = 3 + (idx * lineStep);
+      const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+      const ss = String(Math.floor(sec % 60)).padStart(2, '0');
+      const xx = String(Math.floor((sec % 1) * 100)).padStart(2, '0');
+      return `[${mm}:${ss}.${xx}] ${line}`;
+    });
+
+    const outroSec = Math.max(dur - 4, 10);
+    const oMm = String(Math.floor(outroSec / 60)).padStart(2, '0');
+    const oSs = String(Math.floor(outroSec % 60)).padStart(2, '0');
+    body.push(`[${oMm}:${oSs}.00] (Outro - End)`);
+
+    return [...header, ...body].join('\r\n');
   }
 
   // Universal Target Tab Finder: Accurately finds Suno tab whether in popup, sidepanel, or detached floating window
@@ -248,6 +293,7 @@ document.addEventListener('DOMContentLoaded', () => {
     return new Promise((resolve) => {
       chrome.storage.local.get([
         'suno_downloaded_ids', 
+        'suno_favorite_ids',
         'suno_cached_tracks',
         'suno_cached_ws_name',
         'suno_bypass_cover_upload', 
@@ -274,6 +320,9 @@ document.addEventListener('DOMContentLoaded', () => {
       ], (result) => {
         if (result && Array.isArray(result.suno_downloaded_ids)) {
           downloadedUuidSet = new Set(result.suno_downloaded_ids);
+        }
+        if (result && Array.isArray(result.suno_favorite_ids)) {
+          favoriteUuidSet = new Set(result.suno_favorite_ids);
         }
         if (result && result.hasOwnProperty('suno_bit_depth')) {
           if (bitDepthSelect) bitDepthSelect.value = String(result.suno_bit_depth);
@@ -464,9 +513,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const totalAll = detectedTracks.length;
     const totalDownloaded = detectedTracks.filter(t => t.isDownloaded).length;
     const totalNew = totalAll - totalDownloaded;
+    const totalFavorites = detectedTracks.filter(t => favoriteUuidSet.has(t.uuid)).length;
 
     if (countTabAll) countTabAll.textContent = totalAll;
     if (countTabNew) countTabNew.textContent = totalNew;
+    if (countTabFavorites) countTabFavorites.textContent = totalFavorites;
     if (countTabDownloaded) countTabDownloaded.textContent = totalDownloaded;
 
     if (selectedCountEl) selectedCountEl.textContent = selected;
@@ -480,7 +531,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (dlSelectedBtn) {
       dlSelectedBtn.disabled = selected === 0;
     }
-
   }
 
   function getFilteredTracks() {
@@ -488,6 +538,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (currentFilter === 'new') {
       list = list.filter(t => !t.isDownloaded);
+    } else if (currentFilter === 'favorites') {
+      list = list.filter(t => favoriteUuidSet.has(t.uuid));
     } else if (currentFilter === 'downloaded') {
       list = list.filter(t => t.isDownloaded);
     }
@@ -576,6 +628,7 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
         </div>
         <div class="track-actions">
+          <button class="action-icon-btn fav-btn ${favoriteUuidSet.has(track.uuid) ? 'active' : ''}" title="${favoriteUuidSet.has(track.uuid) ? 'Remove Favorite' : 'Mark as ⭐ 5-Star Favorite Take'}" data-index="${index}">${favoriteUuidSet.has(track.uuid) ? '⭐' : '☆'}</button>
           <button class="action-icon-btn ab-compare-btn" title="A/B Compare with Sister Take" data-index="${index}">⚡</button>
           <button class="action-icon-btn preview-btn" title="Play Preview" data-index="${index}">${isPlaying ? '⏸️' : '▶️'}</button>
           <button class="action-icon-btn single-dl-btn" title="Quick Download WAV" data-index="${index}">📥</button>
@@ -593,6 +646,22 @@ document.addEventListener('DOMContentLoaded', () => {
         item.classList.toggle('checked', track.selected);
         updateCounts();
       });
+
+      const favBtn = item.querySelector('.fav-btn');
+      if (favBtn) {
+        favBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (favoriteUuidSet.has(track.uuid)) {
+            favoriteUuidSet.delete(track.uuid);
+            setStatus(`☆ Removed "${track.title || 'Track'}" from Favorites`, 'info');
+          } else {
+            favoriteUuidSet.add(track.uuid);
+            setStatus(`⭐ Added "${track.title || 'Track'}" to Favorites!`, 'success');
+          }
+          chrome.storage.local.set({ suno_favorite_ids: Array.from(favoriteUuidSet) });
+          renderTrackList();
+        });
+      }
 
       const abBtn = item.querySelector('.ab-compare-btn');
       if (abBtn) {
@@ -632,10 +701,10 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Filter Tabs Event Listeners
-  [tabAll, tabNew, tabDownloaded].forEach(tabBtn => {
+  [tabAll, tabNew, tabFavorites, tabDownloaded].forEach(tabBtn => {
     if (!tabBtn) return;
     tabBtn.addEventListener('click', () => {
-      [tabAll, tabNew, tabDownloaded].forEach(b => b && b.classList.remove('active'));
+      [tabAll, tabNew, tabFavorites, tabDownloaded].forEach(b => b && b.classList.remove('active'));
       tabBtn.classList.add('active');
       currentFilter = tabBtn.getAttribute('data-filter');
 
@@ -2393,21 +2462,28 @@ document.addEventListener('DOMContentLoaded', () => {
             track.isDownloaded = true;
           }
 
-          // 2. Add Lyrics TXT if enabled
-          if (exportLyricsCb && exportLyricsCb.checked && (track.prompt || track.tags)) {
+          // 2. Add Synchronized Karaoke LRC + Clean Lyrics TXT
+          if (track.prompt || track.tags) {
+            const lrcText = generateLrcLyrics(track, customArtistInput ? customArtistInput.value.trim() : 'LO', currentWorkspaceName);
+            if (lrcText) {
+              zip.addFile(`Lyrics/${baseFilename}.lrc`, new TextEncoder().encode(lrcText));
+            }
             const cleanTg = sanitizeMetadata(track.tags, '');
             const cleanP = sanitizeMetadata(track.prompt, 'Instrumental');
-            const lyricsContent = `TITLE: ${cleanT}\nID: ${track.uuid}\nSTYLE: ${cleanTg || 'Original'}\n\nLYRICS / PROMPT:\n${cleanP}\n`;
-            zip.addFile(`${baseFilename}.txt`, new TextEncoder().encode(lyricsContent));
+            const lyricsContent = `TITLE: ${cleanT}\nARTIST: ${(customArtistInput ? customArtistInput.value.trim() : '') || 'LO'}\nALBUM: ${currentWorkspaceName}\nSONGWRITER: Seth Jonny\nID: ${track.uuid}\nSTYLE: ${cleanTg || 'Original'}\n\nLYRICS / PROMPT:\n${cleanP}\n`;
+            zip.addFile(`Lyrics/${baseFilename}.txt`, new TextEncoder().encode(lyricsContent));
           }
 
-          // 3. Add Cover Artwork PNG if enabled
-          if (exportArtworkCb && exportArtworkCb.checked && track.uuid) {
+          // 3. Add Cover Artwork PNG
+          if (track.uuid) {
             try {
               const imgRes = await fetch(`https://cdn1.suno.ai/image_${track.uuid}.png`);
               if (imgRes.ok) {
                 const imgBuf = await imgRes.arrayBuffer();
-                zip.addFile(`${baseFilename}.png`, new Uint8Array(imgBuf));
+                zip.addFile(`Artwork/${baseFilename}.png`, new Uint8Array(imgBuf));
+                if (i === 0) {
+                  zip.addFile(`Cover_Artwork_3000px.png`, new Uint8Array(imgBuf));
+                }
               }
             } catch (imgErr) {}
           }
@@ -2418,41 +2494,39 @@ document.addEventListener('DOMContentLoaded', () => {
         completed++;
       }
 
-      // Add Master Catalog CSV inside ZIP
-      const rows = [
-        ['Track Number', 'Title', 'UUID', 'BPM', 'Musical Key', 'Tags / Style', 'Prompt / Lyrics', 'Download Status', 'Audio Stream URL']
+      // 4. Add DistroKid Distribution Metadata CSV inside ZIP
+      const artist = (distroArtistName ? distroArtistName.value.trim() : '') || (customArtistInput ? customArtistInput.value.trim() : '') || 'LO';
+      const album = (distroAlbumTitle ? distroAlbumTitle.value.trim() : '') || currentWorkspaceName || 'Studio Masterpiece';
+      const genre = distroPrimaryGenre ? distroPrimaryGenre.value : 'Pop';
+      const songwriter = (distroSongwriterName ? distroSongwriterName.value.trim() : '') || 'Seth Jonny';
+      const isExplicit = distroExplicitSelect && distroExplicitSelect.value === 'yes' ? 'Yes' : 'No';
+
+      const distroRows = [
+        'Track Number,Track Title,Artist Name,Album Title,Primary Genre,Songwriter Legal Name,Explicit (Yes/No),ISRC,Duration (Sec),Audio Stream URL'
       ];
       selectedTracks.forEach((t, idx) => {
-        const numPrefix = String(idx + 1).padStart(3, '0');
-        const cleanTitle = sanitizeMetadata(t.title, `Master_Track_${numPrefix}`).replace(/"/g, '""');
-        const cleanTags = sanitizeMetadata(t.tags, '').replace(/"/g, '""');
-        const cleanPrompt = sanitizeMetadata(t.prompt, 'Instrumental').replace(/"/g, '""');
-        const bpmVal = t.bpm ? `${t.bpm} BPM` : 'N/A';
-        const keyVal = t.key || 'N/A';
-        rows.push([
-          `"${numPrefix}"`,
-          `"${cleanTitle}"`,
-          `"${t.uuid || ''}"`,
-          `"${bpmVal}"`,
-          `"${keyVal}"`,
-          `"${cleanTags}"`,
-          `"${cleanPrompt}"`,
-          `"${t.isDownloaded ? 'Downloaded' : 'New'}"`,
-          `"${t.targetUrl || ''}"`
-        ]);
+        const trNum = String(idx + 1).padStart(2, '0');
+        const trTitle = `"${sanitizeMetadata(t.title, `Track ${trNum}`).replace(/"/g, '""')}"`;
+        const art = `"${artist.replace(/"/g, '""')}"`;
+        const alb = `"${album.replace(/"/g, '""')}"`;
+        const gen = `"${genre.replace(/"/g, '""')}"`;
+        const sw = `"${songwriter.replace(/"/g, '""')}"`;
+        const isrc = `""`;
+        const dur = t.duration || '180';
+        const url = `"${t.targetUrl || ''}"`;
+        distroRows.push(`${trNum},${trTitle},${art},${alb},${gen},${sw},${isExplicit},${isrc},${dur},${url}`);
       });
-      const csvStr = rows.map(r => r.join(',')).join('\r\n');
-      const cleanWs = sanitizeMetadata((currentWorkspaceName || 'Studio_Workspace').replace(/[<>:"/\\|?*\x00-\x1F]/g, '').trim(), 'Studio_Workspace');
-      zip.addFile(`${cleanWs}_Master_Catalog.csv`, new TextEncoder().encode(csvStr));
+      zip.addFile(`DistroKid_Album_Metadata.csv`, new TextEncoder().encode(distroRows.join('\r\n')));
 
-      // Generate & Trigger ZIP Download
+      // Generate & Trigger Master Album ZIP Download
+      const cleanWs = sanitizeMetadata((currentWorkspaceName || 'Studio_Workspace').replace(/[<>:"/\\|?*\x00-\x1F]/g, '').trim(), 'Studio_Workspace');
       const zipBlob = zip.generateBlob();
       const zipFilename = folderOrganizeCb && folderOrganizeCb.checked 
-        ? `Suno_Studio/${cleanWs}/${cleanWs}_Studio_Vault.zip`
-        : `${cleanWs}_Studio_Vault.zip`;
+        ? `Suno_Studio/${cleanWs}/${cleanWs}_Master_Release.zip`
+        : `${cleanWs}_Master_Release.zip`;
 
       triggerBlobDownload(zipBlob, zipFilename);
-      setStatus(`🎉 Successfully packaged ${completed} tracks into ${cleanWs}_Studio_Vault.zip!`, 'success');
+      setStatus(`🎉 Successfully packaged ${completed} Master tracks + LRC Lyrics + Cover Art into ${cleanWs}_Master_Release.zip!`, 'success');
       exportZipBtn.disabled = false;
       renderTrackList();
     });

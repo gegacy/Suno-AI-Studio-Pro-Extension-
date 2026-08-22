@@ -693,6 +693,28 @@ textarea {
   transform: scale(1.2) !important;
 }
 
+.fav-btn {
+  color: #8c7e73;
+  transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+.fav-btn.active {
+  color: #ffa502 !important;
+  text-shadow: 0 0 8px rgba(255, 165, 2, 0.7);
+  transform: scale(1.2);
+}
+
+.fav-btn:hover {
+  color: #ffa502;
+  transform: scale(1.25);
+}
+
+.filter-tab-btn[data-filter="favorites"].active {
+  background: rgba(255, 165, 2, 0.25);
+  color: #ffa502;
+  border: 1px solid rgba(255, 165, 2, 0.4);
+}
+
 /* Mini Audio Player Bar */
 .mini-player-bar {
   background: rgba(26, 18, 21, 0.95);
