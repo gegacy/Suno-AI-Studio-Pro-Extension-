@@ -478,28 +478,73 @@ textarea {
   border: 1px solid rgba(224, 169, 109, 0.3);
   border-radius: 8px;
   padding: 8px 10px;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+}
+
+.ws-card-layout {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ws-cover-wrap {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid rgba(224, 169, 109, 0.4);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5);
+  background: #120d0f;
+}
+
+.ws-cover-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.3s ease;
+  cursor: pointer;
+}
+
+.ws-cover-img:hover {
+  transform: scale(1.08);
+}
+
+.ws-cover-pill {
+  position: absolute;
+  bottom: 2px;
+  right: 2px;
+  background: rgba(0, 0, 0, 0.75);
+  color: #e0a96d;
+  font-size: 7.5px;
+  font-weight: 800;
+  padding: 1px 3px;
+  border-radius: 3px;
+  letter-spacing: 0.3px;
+}
+
+.ws-content-col {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+  gap: 5px;
+  min-width: 0;
 }
 
 .ws-card-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 
 .ws-title-group {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
-}
-
-.ws-icon {
-  font-size: 14px;
 }
 
 .ws-name {
@@ -509,6 +554,17 @@ textarea {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.ws-count-badge {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #ff9f43;
+  background: rgba(255, 159, 67, 0.15);
+  border: 1px solid rgba(255, 159, 67, 0.3);
+  padding: 1px 6px;
+  border-radius: 10px;
+  white-space: nowrap;
 }
 
 .ws-badge {

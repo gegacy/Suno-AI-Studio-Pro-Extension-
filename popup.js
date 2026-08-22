@@ -37,6 +37,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const wsDownloadProgressBar = document.getElementById('ws-download-progress-bar');
   const wsStatDetail = document.getElementById('ws-stat-detail');
   const wsQuickDownloadBtn = document.getElementById('ws-quick-download-btn');
+  const wsAlbumCover = document.getElementById('ws-album-cover');
+  const wsSongCountPill = document.getElementById('ws-song-count-pill');
   const sidepanelToggleBtn = document.getElementById('sidepanel-toggle-btn');
   const settingsToggleBtn = document.getElementById('settings-toggle-btn');
   const settingsPanel = document.getElementById('settings-panel');
@@ -422,6 +424,23 @@ document.addEventListener('DOMContentLoaded', () => {
     // 📁 Update Live Workspace Download Status Dashboard
     if (wsDisplayName) {
       wsDisplayName.textContent = currentWorkspaceName || 'Active Workspace';
+    }
+
+    if (wsSongCountPill) {
+      wsSongCountPill.textContent = totalAll > 0 ? (totalAll === 1 ? '💿 1 Song' : `💿 ${totalAll} Songs`) : '💿 0 Songs';
+    }
+
+    if (wsAlbumCover) {
+      const trackWithArt = detectedTracks.find(t => t.imageLargeUrl || t.imageUrl || t.avatarImageUrl);
+      if (trackWithArt && (trackWithArt.imageLargeUrl || trackWithArt.imageUrl)) {
+        wsAlbumCover.src = trackWithArt.imageLargeUrl || trackWithArt.imageUrl;
+        wsAlbumCover.onclick = () => {
+          chrome.tabs.create({ url: trackWithArt.imageLargeUrl || trackWithArt.imageUrl });
+        };
+      } else {
+        wsAlbumCover.src = 'icon128.png';
+        wsAlbumCover.onclick = null;
+      }
     }
 
     const pct = totalAll > 0 ? Math.round((totalDownloaded / totalAll) * 100) : 0;

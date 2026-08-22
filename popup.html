@@ -321,21 +321,32 @@
 
     <!-- 📁 Live Workspace Download Status Dashboard -->
     <div class="workspace-status-card" id="workspace-status-card">
-      <div class="ws-card-header">
-        <div class="ws-title-group">
-          <span class="ws-icon">📁</span>
-          <span class="ws-name" id="ws-display-name">Active Workspace</span>
+      <div class="ws-card-layout">
+        <!-- 🖼️ Album Cover Artwork Thumbnail -->
+        <div class="ws-cover-wrap">
+          <img id="ws-album-cover" src="icon128.png" alt="Album Cover" class="ws-cover-img" title="Click to view full HD cover art">
+          <span class="ws-cover-pill">HD ART</span>
         </div>
-        <span class="ws-badge" id="ws-download-badge">⚪ Scanning...</span>
-      </div>
 
-      <div class="ws-progress-track">
-        <div class="ws-progress-bar" id="ws-download-progress-bar" style="width: 0%;"></div>
-      </div>
+        <!-- 📊 Workspace Metadata & Progress Column -->
+        <div class="ws-content-col">
+          <div class="ws-card-header">
+            <div class="ws-title-group">
+              <span class="ws-name" id="ws-display-name">Active Workspace</span>
+              <span class="ws-count-badge" id="ws-song-count-pill">💿 0 Songs</span>
+            </div>
+            <span class="ws-badge" id="ws-download-badge">⚪ Scanning...</span>
+          </div>
 
-      <div class="ws-stats-row">
-        <span class="ws-stat-text" id="ws-stat-detail">0 / 0 tracks downloaded</span>
-        <button id="ws-quick-download-btn" class="ws-quick-btn" style="display:none;">⚡ 1-Click Download Pending (WAV)</button>
+          <div class="ws-progress-track">
+            <div class="ws-progress-bar" id="ws-download-progress-bar" style="width: 0%;"></div>
+          </div>
+
+          <div class="ws-stats-row">
+            <span class="ws-stat-text" id="ws-stat-detail">0 / 0 tracks downloaded</span>
+            <button id="ws-quick-download-btn" class="ws-quick-btn" style="display:none;">⚡ 1-Click Download Pending (WAV)</button>
+          </div>
+        </div>
       </div>
     </div>
 
