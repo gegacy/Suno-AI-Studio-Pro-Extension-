@@ -36,6 +36,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const settingsToggleBtn = document.getElementById('settings-toggle-btn');
   const settingsPanel = document.getElementById('settings-panel');
   const autoSaveStatusPill = document.getElementById('auto-save-status-pill');
+  const workspacesDetails = document.getElementById('workspaces-details');
+  const wsScanAllBtn = document.getElementById('ws-scan-all-btn');
+  const wsHubSummaryBadge = document.getElementById('ws-hub-summary-badge');
+  const workspacesHubList = document.getElementById('workspaces-hub-list');
+  let detectedWorkspaces = [];
   const tagPillsRow = document.getElementById('tag-pills-row');
 
   let autoSaveTimer = null;
@@ -1397,6 +1402,244 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  // ===== 🗂️ ALL WORKSPACES STATUS SCANNER (DONE VS PENDING) =====
+  async function scanAllWorkspacesStatus() {
+    if (wsScanAllBtn) wsScanAllBtn.disabled = true;
+    if (wsHubSummaryBadge) wsHubSummaryBadge.textContent = '⏳ Scanning...';
+    if (workspacesHubList) {
+      workspacesHubList.innerHTML = '<div style="font-size:11px; color:#2ed573; text-align:center; padding:12px;">⚡ Scanning all Suno Workspaces & checking completion...</div>';
+    }
+
+    try {
+      const tab = await getTargetSunoTab();
+      if (!tab || !tab.id) {
+        if (wsHubSummaryBadge) wsHubSummaryBadge.textContent = '⚠️ Open Suno';
+        if (wsScanAllBtn) wsScanAllBtn.disabled = false;
+        return;
+      }
+
+      const results = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        world: "MAIN",
+        func: async () => {
+          const wsList = [];
+          const seenTitles = new Set();
+
+          // 1. Try Suno API endpoints
+          let authHeader = {};
+          try {
+            if (window.Clerk && window.Clerk.session) {
+              const token = await window.Clerk.session.getToken();
+              if (token) authHeader = { 'Authorization': `Bearer ${token}` };
+            }
+          } catch(e) {}
+
+          if (!authHeader.Authorization) {
+            try {
+              for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                if (k.includes('token') || k.includes('jwt') || k.includes('auth')) {
+                  const val = localStorage.getItem(k);
+                  if (val && val.length > 20 && (val.startsWith('ey') || val.includes('eyJ'))) {
+                    authHeader = { 'Authorization': `Bearer ${val.replace(/^["']|["']$/g, '')}` };
+                    break;
+                  }
+                }
+              }
+            } catch(e) {}
+          }
+
+          const apiEndpoints = [
+            'https://studio-api.suno.ai/api/projects',
+            'https://studio-api.suno.ai/api/workspaces',
+            'https://studio-api.suno.ai/api/project',
+            'https://studio-api.suno.ai/api/feed/v2/workspaces'
+          ];
+
+          for (const ep of apiEndpoints) {
+            try {
+              const res = await fetch(ep, { credentials: 'include', headers: { ...authHeader } });
+              if (res.ok) {
+                const json = await res.json();
+                const items = Array.isArray(json) ? json : (json.projects || json.workspaces || json.items || []);
+                if (items && items.length > 0) {
+                  items.forEach(item => {
+                    const name = item.name || item.title || 'Workspace';
+                    const id = item.id || item.project_id || item.uuid || '';
+                    const totalSongs = parseInt(item.num_clips || item.clip_count || item.total_clips || (item.clips ? item.clips.length : 0)) || 0;
+                    if (!seenTitles.has(name.toLowerCase())) {
+                      seenTitles.add(name.toLowerCase());
+                      wsList.push({ id, name, totalSongs, source: 'api' });
+                    }
+                  });
+                  break;
+                }
+              }
+            } catch(e) {}
+          }
+
+          // 2. Comprehensive DOM Harvesting (scans visible workspaces list rows)
+          try {
+            const allElements = document.querySelectorAll('div, a, li, section');
+            allElements.forEach(el => {
+              const text = el.textContent || '';
+              const match = text.match(/(\d+)\s+Songs/i);
+              if (match) {
+                const songCount = parseInt(match[1]) || 0;
+                const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+                let cardTitle = '';
+
+                if (lines.length >= 2) {
+                  cardTitle = lines[0];
+                } else {
+                  const titleEl = el.querySelector('h1, h2, h3, h4, h5, h6, [class*="title"], [class*="name"], span, div');
+                  if (titleEl) cardTitle = titleEl.textContent.trim();
+                }
+
+                cardTitle = cardTitle
+                  .replace(/\b\d+\s+Songs.*$/i, '')
+                  .replace(/Create new workspace/i, '')
+                  .replace(/Archived/i, '')
+                  .replace(/✎/g, '')
+                  .trim();
+
+                if (cardTitle && cardTitle.length > 1 && cardTitle.length < 50 && !seenTitles.has(cardTitle.toLowerCase())) {
+                  seenTitles.add(cardTitle.toLowerCase());
+                  
+                  const link = el.closest('a') || el.querySelector('a');
+                  let wsId = '';
+                  if (link && link.href) {
+                    const idMatch = link.href.match(/(?:workspace|project|wid)[/=]([a-f0-9-]+)/i);
+                    if (idMatch) wsId = idMatch[1];
+                  }
+
+                  wsList.push({
+                    id: wsId,
+                    name: cardTitle,
+                    totalSongs: songCount,
+                    source: 'dom'
+                  });
+                }
+              }
+            });
+          } catch(e) {}
+
+          return wsList;
+        }
+      });
+
+      const rawWorkspaces = (results && results[0] && results[0].result) ? results[0].result : [];
+      
+      // Calculate completion against downloadedUuidSet and storage
+      detectedWorkspaces = rawWorkspaces.map(ws => {
+        let savedCount = 0;
+        if (ws.name === currentWorkspaceName && detectedTracks.length > 0) {
+          savedCount = detectedTracks.filter(t => t.isDownloaded).length;
+        }
+
+        const isDone = ws.totalSongs > 0 && savedCount >= ws.totalSongs;
+        const pendingCount = Math.max(0, ws.totalSongs - savedCount);
+        const percent = ws.totalSongs > 0 ? Math.round((savedCount / ws.totalSongs) * 100) : 0;
+
+        return {
+          ...ws,
+          savedCount,
+          pendingCount,
+          percent,
+          isDone
+        };
+      });
+
+      renderWorkspacesHub();
+      if (wsScanAllBtn) wsScanAllBtn.disabled = false;
+    } catch(err) {
+      console.error('[Scan All Workspaces Error]', err);
+      if (wsHubSummaryBadge) wsHubSummaryBadge.textContent = '❌ Error';
+      if (wsScanAllBtn) wsScanAllBtn.disabled = false;
+    }
+  }
+
+  function renderWorkspacesHub() {
+    if (!workspacesHubList) return;
+    workspacesHubList.innerHTML = '';
+
+    if (detectedWorkspaces.length === 0) {
+      workspacesHubList.innerHTML = '<div style="font-size:11px; color:#a39589; text-align:center; padding:10px;">No workspaces detected. Open Suno Workspaces page and click "⚡ Scan All"!</div>';
+      if (wsHubSummaryBadge) wsHubSummaryBadge.textContent = '0 Workspaces';
+      return;
+    }
+
+    const totalWs = detectedWorkspaces.length;
+    const totalSongs = detectedWorkspaces.reduce((acc, w) => acc + (w.totalSongs || 0), 0);
+    const doneWs = detectedWorkspaces.filter(w => w.isDone).length;
+
+    if (wsHubSummaryBadge) {
+      wsHubSummaryBadge.textContent = `${doneWs}/${totalWs} Done • ${totalSongs.toLocaleString()} Songs`;
+      wsHubSummaryBadge.style.color = doneWs === totalWs ? '#2ed573' : '#ff9f43';
+    }
+
+    detectedWorkspaces.forEach(ws => {
+      const card = document.createElement('div');
+      card.className = 'ws-item-card';
+
+      let badgeHtml = '';
+      let barColor = '#70a1ff';
+      if (ws.isDone) {
+        badgeHtml = `<span class="ws-badge done">✅ 100% DONE (${ws.totalSongs})</span>`;
+        barColor = '#2ed573';
+      } else if (ws.savedCount > 0) {
+        badgeHtml = `<span class="ws-badge partial">⚡ ${ws.savedCount}/${ws.totalSongs} Saved (${ws.pendingCount} New)</span>`;
+        barColor = '#ff9f43';
+      } else {
+        badgeHtml = `<span class="ws-badge new">⏳ 0/${ws.totalSongs} Saved (${ws.totalSongs} New)</span>`;
+        barColor = '#70a1ff';
+      }
+
+      card.innerHTML = `
+        <div class="ws-item-header">
+          <span class="ws-item-name" title="${ws.name}">📁 ${ws.name}</span>
+          ${badgeHtml}
+        </div>
+        <div class="ws-progress-track">
+          <div class="ws-progress-bar" style="width: ${ws.percent}%; background: ${barColor};"></div>
+        </div>
+        <div class="ws-item-footer">
+          <span>${ws.totalSongs} Songs Total</span>
+          <button class="btn-sm ws-open-btn" style="font-size:9.5px; padding:2px 7px; background:rgba(46, 213, 115, 0.15); border:1px solid #2ed573; color:#2ed573; font-weight:700; cursor:pointer;" data-id="${ws.id || ''}" data-name="${ws.name}">
+            ⚡ Open & Scan
+          </button>
+        </div>
+      `;
+
+      const openBtn = card.querySelector('.ws-open-btn');
+      if (openBtn) {
+        openBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          setStatus(`🔄 Opening workspace "${ws.name}"...`, 'info');
+          currentWorkspaceName = ws.name;
+          if (workspaceNameDisplay) workspaceNameDisplay.textContent = `📁 ${ws.name}`;
+
+          const tab = await getTargetSunoTab();
+          if (tab && tab.id) {
+            const targetUrl = ws.id ? `https://suno.com/workspace/${ws.id}` : `https://suno.com/create`;
+            chrome.tabs.update(tab.id, { url: targetUrl }, () => {
+              setTimeout(runSmartScan, 1200);
+            });
+          }
+        });
+      }
+
+      workspacesHubList.appendChild(card);
+    });
+  }
+
+  if (wsScanAllBtn) {
+    wsScanAllBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      scanAllWorkspacesStatus();
+    });
+  }
+
   // Unified Smart Scan (Direct API Pagination + Multi-Container Deep Harvest in ONE click)
   async function runSmartScan() {
     if (smartScanBtn) smartScanBtn.disabled = true;
@@ -1422,6 +1665,12 @@ document.addEventListener('DOMContentLoaded', () => {
         if (smartScanBtn) smartScanBtn.disabled = false;
         if (detectedTracks.length === 0) renderTrackList();
         return;
+      }
+
+      // Auto-trigger Workspaces Hub scan if on /workspaces page
+      if (url.includes('/workspaces')) {
+        if (workspacesDetails) workspacesDetails.open = true;
+        scanAllWorkspacesStatus();
       }
 
       const results = await chrome.scripting.executeScript({

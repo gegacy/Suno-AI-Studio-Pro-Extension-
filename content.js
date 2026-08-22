@@ -691,5 +691,58 @@
     }
   }, true);
 
+  // ===== 🗂️ ON-PAGE SUNO WORKSPACE COMPLETION SCANNER & BADGE INJECTOR =====
+  function injectWorkspaceStatusBadges() {
+    try {
+      const isWorkspacesPage = window.location.pathname.includes('/workspaces') || 
+                               document.querySelector('h1, h2, h3')?.textContent?.includes('Workspace') ||
+                               document.querySelector('[placeholder*="Search"]');
+      if (!isWorkspacesPage) return;
+
+      const downloadedIds = new Set(JSON.parse(localStorage.getItem('suno_downloaded_ids') || '[]'));
+      const allElements = document.querySelectorAll('div, a, li, section');
+
+      allElements.forEach(el => {
+        const text = el.textContent || '';
+        const match = text.match(/(\d+)\s+Songs/i);
+        if (match && !el.querySelector('.suno-studio-ws-badge')) {
+          const totalSongs = parseInt(match[1]) || 0;
+          if (totalSongs === 0) return;
+
+          // Find subtitle container to append badge
+          let targetContainer = el;
+          const subTextEl = Array.from(el.querySelectorAll('*')).find(child => child.textContent?.includes('Songs') && child.children.length === 0);
+          if (subTextEl && subTextEl.parentElement) {
+            targetContainer = subTextEl.parentElement;
+          }
+
+          if (targetContainer && !targetContainer.querySelector('.suno-studio-ws-badge')) {
+            const badge = document.createElement('span');
+            badge.className = 'suno-studio-ws-badge';
+            badge.style.cssText = 'display:inline-flex; align-items:center; gap:4px; font-size:10px; font-weight:700; padding:2px 8px; border-radius:10px; margin-left:8px; vertical-align:middle; animation:fadeIn 0.3s ease;';
+
+            // Check if all tracks or partial
+            if (totalSongs > 0 && downloadedIds.size > 0 && downloadedIds.size >= totalSongs) {
+              badge.textContent = `✅ 100% DONE`;
+              badge.style.background = 'rgba(46, 213, 115, 0.2)';
+              badge.style.color = '#2ed573';
+              badge.style.border = '1px solid rgba(46, 213, 115, 0.5)';
+            } else {
+              badge.textContent = `⚡ ${totalSongs} New Tracks`;
+              badge.style.background = 'rgba(255, 159, 67, 0.2)';
+              badge.style.color = '#ff9f43';
+              badge.style.border = '1px solid rgba(255, 159, 67, 0.5)';
+            }
+
+            targetContainer.appendChild(badge);
+          }
+        }
+      });
+    } catch(e) {}
+  }
+
+  // Periodic and Mutation-based badge injector
+  setInterval(injectWorkspaceStatusBadges, 2000);
+
   console.log("%c[Suno AI Studio Pro] Upload Bypass & Streaming Ingestion Active!", "color:#2ed573;font-weight:bold;");
 })();
