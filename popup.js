@@ -284,12 +284,30 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  function updateWorkspaceStats(wsName, total, saved) {
+    if (!wsName) return;
+    chrome.storage.local.get(['suno_workspaces_stats'], (res) => {
+      const stats = (res && res.suno_workspaces_stats) || {};
+      const cleanName = wsName.trim();
+      stats[cleanName] = {
+        name: cleanName,
+        totalSongs: total || 0,
+        savedCount: saved || 0,
+        isDone: total > 0 && saved >= total,
+        lastUpdated: Date.now()
+      };
+      chrome.storage.local.set({ suno_workspaces_stats: stats });
+    });
+  }
+
   function saveTrackCache() {
     if (detectedTracks && detectedTracks.length > 0) {
       chrome.storage.local.set({
         suno_cached_tracks: detectedTracks,
         suno_cached_ws_name: currentWorkspaceName
       });
+      const saved = detectedTracks.filter(t => t.isDownloaded || (t.uuid && downloadedUuidSet.has(t.uuid))).length;
+      updateWorkspaceStats(currentWorkspaceName, detectedTracks.length, saved);
     }
   }
 
@@ -1530,28 +1548,49 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const rawWorkspaces = (results && results[0] && results[0].result) ? results[0].result : [];
       
-      // Calculate completion against downloadedUuidSet and storage
-      detectedWorkspaces = rawWorkspaces.map(ws => {
-        let savedCount = 0;
-        if (ws.name === currentWorkspaceName && detectedTracks.length > 0) {
-          savedCount = detectedTracks.filter(t => t.isDownloaded).length;
+      chrome.storage.local.get(['suno_workspaces_stats', 'suno_downloaded_ids'], (storageRes) => {
+        const statsMap = (storageRes && storageRes.suno_workspaces_stats) || {};
+        if (storageRes && Array.isArray(storageRes.suno_downloaded_ids)) {
+          downloadedUuidSet = new Set(storageRes.suno_downloaded_ids);
         }
 
-        const isDone = ws.totalSongs > 0 && savedCount >= ws.totalSongs;
-        const pendingCount = Math.max(0, ws.totalSongs - savedCount);
-        const percent = ws.totalSongs > 0 ? Math.round((savedCount / ws.totalSongs) * 100) : 0;
+        detectedWorkspaces = rawWorkspaces.map(ws => {
+          const wsNameNorm = (ws.name || '').trim().toLowerCase();
+          const currentWsNorm = (currentWorkspaceName || '').trim().toLowerCase();
+          
+          let savedCount = 0;
+          let totalSongs = ws.totalSongs || 0;
 
-        return {
-          ...ws,
-          savedCount,
-          pendingCount,
-          percent,
-          isDone
-        };
+          // 1. Live match if this is the currently active workspace in extension memory
+          if ((wsNameNorm === currentWsNorm || wsNameNorm.includes(currentWsNorm) || currentWsNorm.includes(wsNameNorm)) && detectedTracks.length > 0) {
+            savedCount = detectedTracks.filter(t => t.isDownloaded || (t.uuid && downloadedUuidSet.has(t.uuid))).length;
+            if (totalSongs === 0) totalSongs = detectedTracks.length;
+            // Update storage cache for this workspace
+            updateWorkspaceStats(ws.name, totalSongs, savedCount);
+          } else if (statsMap[ws.name] || (ws.id && statsMap[ws.id])) {
+            // 2. Verified stats from storage history
+            const stored = statsMap[ws.name] || (ws.id && statsMap[ws.id]);
+            savedCount = stored.savedCount || 0;
+            if (stored.totalSongs > totalSongs) totalSongs = stored.totalSongs;
+          }
+
+          const isDone = totalSongs > 0 && savedCount >= totalSongs;
+          const pendingCount = Math.max(0, totalSongs - savedCount);
+          const percent = totalSongs > 0 ? Math.min(100, Math.round((savedCount / totalSongs) * 100)) : 0;
+
+          return {
+            ...ws,
+            totalSongs,
+            savedCount,
+            pendingCount,
+            percent,
+            isDone
+          };
+        });
+
+        renderWorkspacesHub();
+        if (wsScanAllBtn) wsScanAllBtn.disabled = false;
       });
-
-      renderWorkspacesHub();
-      if (wsScanAllBtn) wsScanAllBtn.disabled = false;
     } catch(err) {
       console.error('[Scan All Workspaces Error]', err);
       if (wsHubSummaryBadge) wsHubSummaryBadge.textContent = '❌ Error';
