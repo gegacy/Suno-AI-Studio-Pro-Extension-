@@ -4041,10 +4041,18 @@ Pieces of you... still remain...
                       <div style="display:flex; flex-direction:column; gap:4px; margin:4px 0;">
                         ${trackItemsHtml}
                       </div>
-                      <div style="display:flex; gap:6px;">
-                        <button id="suno-refill-btn" style="flex:1; background:#2ed573; color:#120d0f; border:none; border-radius:6px; padding:6px; font-weight:800; font-size:11px; cursor:pointer;">⚡ Re-Fill All Fields</button>
+                      <div style="display:flex; flex-direction:column; gap:6px;">
+                        <button id="suno-refill-btn" style="width:100%; background:#2ed573; color:#120d0f; border:none; border-radius:6px; padding:6px; font-weight:800; font-size:11px; cursor:pointer;">⚡ Re-Fill All Fields</button>
+                        
+                        <div style="background:rgba(0,0,0,0.5); border:1px dashed #2ed573; border-radius:6px; padding:6px 8px; text-align:center;">
+                          <input type="file" id="suno-companion-folder-input" webkitdirectory directory multiple style="display:none;">
+                          <button id="suno-companion-folder-btn" style="background:linear-gradient(135deg, #10ac84, #1dd1a1); color:#0b2219; border:none; border-radius:5px; padding:5px 8px; font-weight:bold; font-size:10.5px; cursor:pointer; width:100%;">
+                            📁 Select Downloads/Suno_Studio/ Folder to Auto-Attach Audio
+                          </button>
+                          <div id="suno-companion-attach-status" style="font-size:9.5px; color:#a4b0be; margin-top:3px;">Auto-matches artwork & WAVs to form slots</div>
+                        </div>
                       </div>
-                      <div style="font-size:10px; color:#a4b0be; line-height:1.3;">📁 24-bit mastered WAVs are in your <code>Downloads/Suno_Studio/</code> folder ready to attach!</div>
+                      <div style="font-size:10px; color:#a4b0be; line-height:1.3;">📁 Mastered WAVs & 3000px cover art ready in <code>Downloads/Suno_Studio/</code> folder!</div>
                     `;
                     document.body.appendChild(companion);
 
@@ -4053,6 +4061,62 @@ Pieces of you... still remain...
                       fillAllFields();
                       alert('⚡ Suno Studio: DistroKid form fields auto-filled!');
                     };
+
+                    const folderInput = document.getElementById('suno-companion-folder-input');
+                    const folderBtn = document.getElementById('suno-companion-folder-btn');
+                    const attachStatus = document.getElementById('suno-companion-attach-status');
+
+                    if (folderBtn && folderInput) {
+                      folderBtn.onclick = () => folderInput.click();
+                      folderInput.onchange = (e) => {
+                        const files = Array.from(e.target.files);
+                        if (files.length === 0) return;
+
+                        let attachedWavs = 0;
+                        let attachedArt = false;
+
+                        // 1. Check for Cover Artwork
+                        const artFile = files.find(f => f.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(f.name));
+                        if (artFile) {
+                          const artInput = document.querySelector('input[type="file"][name*="artwork"], input[type="file"][id*="artwork"], input[type="file"][accept*="image"]');
+                          if (artInput) {
+                            try {
+                              const dt = new DataTransfer();
+                              dt.items.add(artFile);
+                              artInput.files = dt.files;
+                              artInput.dispatchEvent(new Event('change', { bubbles: true }));
+                              attachedArt = true;
+                            } catch(err) { console.warn(err); }
+                          }
+                        }
+
+                        // 2. Filter & sort audio files
+                        const audioFiles = files.filter(f => f.type.startsWith('audio/') || /\.(wav|flac|mp3)$/i.test(f.name))
+                                                .sort((a,b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+
+                        // 3. Attach audio files to respective track audio inputs
+                        audioFiles.forEach((file, idx) => {
+                          const trackNum = idx + 1;
+                          const audioInput = document.querySelector(`input[type="file"][name*="audio_${trackNum}"], input[type="file"][id*="audio_${trackNum}"], input[type="file"][id*="file_${trackNum}"]`) ||
+                                             document.querySelectorAll('input[type="file"][accept*="audio"], input[type="file"][name*="audio"]')[idx];
+                          if (audioInput) {
+                            try {
+                              const dt = new DataTransfer();
+                              dt.items.add(file);
+                              audioInput.files = dt.files;
+                              audioInput.dispatchEvent(new Event('change', { bubbles: true }));
+                              attachedWavs++;
+                            } catch(err) { console.warn(err); }
+                          }
+                        });
+
+                        if (attachStatus) {
+                          attachStatus.textContent = `✅ Attached: ${attachedArt ? '1 Artwork + ' : ''}${attachedWavs} WAV tracks!`;
+                          attachStatus.style.color = '#2ed573';
+                        }
+                      };
+                    }
+
                     companion.querySelectorAll('.suno-copy-btn').forEach(btn => {
                       btn.onclick = () => {
                         navigator.clipboard.writeText(btn.getAttribute('data-text'));
@@ -4154,6 +4218,26 @@ Pieces of you... still remain...
 
   if (distroExportPkgBtn) {
     distroExportPkgBtn.addEventListener('click', handleDistroExportPkg);
+  }
+
+  // 📁 Manual Select Downloads/Suno_Studio/ Folder Picker
+  const distroFolderDropzone = document.getElementById('distro-folder-dropzone');
+  const distroFolderInput = document.getElementById('distro-folder-input');
+  const distroSelectedFolderText = document.getElementById('distro-selected-folder-text');
+
+  if (distroFolderDropzone && distroFolderInput) {
+    distroFolderDropzone.addEventListener('click', () => distroFolderInput.click());
+    distroFolderInput.addEventListener('change', (e) => {
+      const files = Array.from(e.target.files);
+      if (files.length === 0) return;
+      const wavs = files.filter(f => f.name.endsWith('.wav') || f.name.endsWith('.flac') || f.name.endsWith('.mp3'));
+      const arts = files.filter(f => /\.(png|jpe?g)$/i.test(f.name));
+      if (distroSelectedFolderText) {
+        distroSelectedFolderText.textContent = `✅ Ready: ${arts.length > 0 ? '1 Artwork + ' : ''}${wavs.length} Mastered WAVs selected from folder!`;
+        distroSelectedFolderText.style.color = '#2ed573';
+      }
+      setStatus(`📁 Selected ${wavs.length} audio tracks from Suno_Studio/ ready for DistroKid!`, 'success');
+    });
   }
 
   // Open external links reliably in a new tab

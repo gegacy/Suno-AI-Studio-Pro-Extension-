@@ -291,6 +291,17 @@
               </div>
             </div>
 
+            <!-- 📁 Manual Select Downloads/Suno_Studio/ Folder -->
+            <div class="creator-input-group" style="margin-top: 4px;">
+              <label>📁 <strong>Select Local Suno_Studio/ Folder for Upload:</strong></label>
+              <div class="distro-folder-picker" id="distro-folder-dropzone" style="background: rgba(0,0,0,0.4); border: 1px dashed rgba(46, 213, 115, 0.5); border-radius: 6px; padding: 7px 10px; text-align: center; cursor: pointer; transition: all 0.2s ease;">
+                <input type="file" id="distro-folder-input" webkitdirectory directory multiple style="display:none;">
+                <input type="file" id="distro-files-input" multiple accept="audio/*,image/*" style="display:none;">
+                <div style="font-size: 11px; font-weight: 700; color: #2ed573;">📁 Click to Select <code>Downloads/Suno_Studio/</code> Folder</div>
+                <div id="distro-selected-folder-text" style="font-size: 9.5px; color: #a4b0be; margin-top: 2px;">Auto-matches Cover Art & Mastered WAVs for 1-Click Attachment</div>
+              </div>
+            </div>
+
             <div class="distro-action-row" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;">
               <button id="distro-launch-btn" class="btn-distro-launch">
                 🚀 1-Click Auto-Fill & Launch DistroKid Upload
