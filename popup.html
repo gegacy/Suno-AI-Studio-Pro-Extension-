@@ -319,49 +319,8 @@
       </div>
     </div>
 
-    <!-- 📁 Live Workspace Download Status Dashboard -->
-    <div class="workspace-status-card" id="workspace-status-card">
-      <div class="ws-card-layout">
-        <!-- 🖼️ Album Cover Artwork Thumbnail -->
-        <div class="ws-cover-wrap">
-          <img id="ws-album-cover" src="icon128.png" alt="Album Cover" class="ws-cover-img" title="Click to view full HD cover art">
-          <span class="ws-cover-pill">HD ART</span>
-        </div>
-
-        <!-- 📊 Workspace Metadata & Progress Column -->
-        <div class="ws-content-col">
-          <div class="ws-card-header">
-            <div class="ws-title-group">
-              <span class="ws-name" id="ws-display-name">Active Workspace</span>
-              <span class="ws-count-badge" id="ws-song-count-pill">💿 0 Songs</span>
-            </div>
-            <span class="ws-badge" id="ws-download-badge">⚪ Scanning...</span>
-          </div>
-
-          <div class="ws-progress-track">
-            <div class="ws-progress-bar" id="ws-download-progress-bar" style="width: 0%;"></div>
-          </div>
-
-          <div class="ws-stats-row">
-            <span class="ws-stat-text" id="ws-stat-detail">0 / 0 tracks downloaded</span>
-            <button id="ws-quick-download-btn" class="ws-quick-btn" style="display:none;">⚡ 1-Click Download Pending (WAV)</button>
-          </div>
-
-          <!-- 📁 Workspaces Library Selector (Shows Done vs Pending for every workspace) -->
-          <div class="ws-select-row" style="display: flex; gap: 5px; align-items: center; margin-top: 3px;">
-            <select id="workspace-select-dropdown" class="custom-select" style="flex: 1; padding: 3px 6px; font-size: 10px; background: rgba(0,0,0,0.5); border-color: rgba(224, 169, 109, 0.3);">
-              <option value="current" selected>📁 Active Workspace (Auto-Detected)</option>
-            </select>
-            <button id="scan-all-workspaces-btn" class="ws-quick-btn" style="background: rgba(224, 169, 109, 0.15); border: 1px solid rgba(224, 169, 109, 0.4); color: #e0a96d; padding: 2px 6px; font-size: 9.5px; white-space: nowrap; cursor: pointer;" title="Scan all workspaces in your library to see download status">
-              🔄 Scan All
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-
     <!-- Quick Status Banner -->
-    <div class="status-box" style="margin-top: 4px;">
+    <div class="status-box">
       <div class="status-row">
         <span class="dot active"></span>
         <span class="status-text" id="scan-status">Scanning workspace tracks...</span>

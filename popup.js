@@ -32,16 +32,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const exportCatalogBtn = document.getElementById('export-catalog-btn');
   const exportZipBtn = document.getElementById('export-zip-btn');
   const workspaceNameDisplay = document.getElementById('workspace-name-display');
-  const wsDisplayName = document.getElementById('ws-display-name');
-  const wsDownloadBadge = document.getElementById('ws-download-badge');
-  const wsDownloadProgressBar = document.getElementById('ws-download-progress-bar');
-  const wsStatDetail = document.getElementById('ws-stat-detail');
-  const wsQuickDownloadBtn = document.getElementById('ws-quick-download-btn');
-  const wsAlbumCover = document.getElementById('ws-album-cover');
-  const wsSongCountPill = document.getElementById('ws-song-count-pill');
-  const workspaceSelectDropdown = document.getElementById('workspace-select-dropdown');
-  const scanAllWorkspacesBtn = document.getElementById('scan-all-workspaces-btn');
-  let detectedWorkspaces = [];
   const sidepanelToggleBtn = document.getElementById('sidepanel-toggle-btn');
   const settingsToggleBtn = document.getElementById('settings-toggle-btn');
   const settingsPanel = document.getElementById('settings-panel');
@@ -424,59 +414,6 @@ document.addEventListener('DOMContentLoaded', () => {
       dlSelectedBtn.disabled = selected === 0;
     }
 
-    // 📁 Update Live Workspace Download Status Dashboard
-    if (wsDisplayName) {
-      wsDisplayName.textContent = currentWorkspaceName || 'Active Workspace';
-    }
-
-    if (wsSongCountPill) {
-      wsSongCountPill.textContent = totalAll > 0 ? (totalAll === 1 ? '💿 1 Song' : `💿 ${totalAll} Songs`) : '💿 0 Songs';
-    }
-
-    if (wsAlbumCover) {
-      const trackWithArt = detectedTracks.find(t => t.imageLargeUrl || t.imageUrl || t.avatarImageUrl);
-      if (trackWithArt && (trackWithArt.imageLargeUrl || trackWithArt.imageUrl)) {
-        wsAlbumCover.src = trackWithArt.imageLargeUrl || trackWithArt.imageUrl;
-        wsAlbumCover.onclick = () => {
-          chrome.tabs.create({ url: trackWithArt.imageLargeUrl || trackWithArt.imageUrl });
-        };
-      } else {
-        wsAlbumCover.src = 'icon128.png';
-        wsAlbumCover.onclick = null;
-      }
-    }
-
-    const pct = totalAll > 0 ? Math.round((totalDownloaded / totalAll) * 100) : 0;
-
-    if (wsDownloadProgressBar) {
-      wsDownloadProgressBar.style.width = `${pct}%`;
-    }
-
-    if (wsStatDetail) {
-      wsStatDetail.textContent = `${totalDownloaded} of ${totalAll} tracks downloaded (${pct}% complete)`;
-    }
-
-    if (wsDownloadBadge) {
-      if (totalAll === 0) {
-        wsDownloadBadge.className = 'ws-badge';
-        wsDownloadBadge.textContent = '⚪ No Tracks';
-      } else if (totalDownloaded === totalAll && totalAll > 0) {
-        wsDownloadBadge.className = 'ws-badge done';
-        wsDownloadBadge.textContent = `🟢 ALL DONE (${totalDownloaded}/${totalAll} SAVED)`;
-      } else {
-        wsDownloadBadge.className = 'ws-badge pending';
-        wsDownloadBadge.textContent = `⚡ ${totalNew} PENDING (${totalDownloaded}/${totalAll} SAVED)`;
-      }
-    }
-
-    if (wsQuickDownloadBtn) {
-      if (totalNew > 0) {
-        wsQuickDownloadBtn.style.display = 'block';
-        wsQuickDownloadBtn.textContent = `⚡ Download ${totalNew} Pending (WAV)`;
-      } else {
-        wsQuickDownloadBtn.style.display = 'none';
-      }
-    }
   }
 
   function getFilteredTracks() {
@@ -653,16 +590,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // 1-Click Download Pending Tracks from Workspace Card
-  if (wsQuickDownloadBtn) {
-    wsQuickDownloadBtn.addEventListener('click', () => {
-      detectedTracks.forEach(t => {
-        t.selected = !t.isDownloaded;
-      });
-      renderTrackList();
-      downloadAllSelected();
-    });
-  }
+
 
   // Jukebox Mini-Player Controls
   function togglePlayTrack(track) {
@@ -1493,12 +1421,7 @@ document.addEventListener('DOMContentLoaded', () => {
                           title: item.title || item.metadata?.prompt?.substring(0, 30) || `Suno_${item.id.substring(0, 8)}`,
                           tags: item.metadata?.tags || '',
                           prompt: item.metadata?.prompt || '',
-                          targetUrl: item.audio_url || `https://cdn1.suno.ai/${item.id}.mp3`,
-                          audioUrl: item.audio_url || `https://cdn1.suno.ai/${item.id}.mp3`,
-                          imageUrl: item.image_url || item.metadata?.image_url || `https://cdn1.suno.ai/image_${item.id}.png`,
-                          imageLargeUrl: item.image_large_url || item.metadata?.image_large_url || item.image_url || `https://cdn1.suno.ai/image_large_${item.id}.png`,
-                          duration: item.metadata?.duration || item.duration || 180,
-                          state: item.status || item.state || 'complete'
+                          targetUrl: item.audio_url || `https://cdn1.suno.ai/${item.id}.mp3`
                         });
                       }
                     });
@@ -1538,12 +1461,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             title: item.title || item.metadata?.prompt?.substring(0, 30) || `Suno_${item.id.substring(0, 8)}`,
                             tags: item.metadata?.tags || '',
                             prompt: item.metadata?.prompt || '',
-                            targetUrl: item.audio_url || `https://cdn1.suno.ai/${item.id}.mp3`,
-                            audioUrl: item.audio_url || `https://cdn1.suno.ai/${item.id}.mp3`,
-                            imageUrl: item.image_url || item.metadata?.image_url || `https://cdn1.suno.ai/image_${item.id}.png`,
-                            imageLargeUrl: item.image_large_url || item.metadata?.image_large_url || item.image_url || `https://cdn1.suno.ai/image_large_${item.id}.png`,
-                            duration: item.metadata?.duration || item.duration || 180,
-                            state: item.status || item.state || 'complete'
+                            targetUrl: item.audio_url || `https://cdn1.suno.ai/${item.id}.mp3`
                           });
                         }
                       });
@@ -4272,193 +4190,6 @@ Pieces of you... still remain...
     });
   }
 
-  // ===== 📁 AUTO-SCAN ALL WORKSPACES (WHICH DOWNLOAD DONE OR NOT YET) =====
-  async function scanAllWorkspaces() {
-    if (scanStatus) scanStatus.textContent = '🔍 Scanning all workspaces in your Suno library...';
-    if (scanAllWorkspacesBtn) {
-      scanAllWorkspacesBtn.disabled = true;
-      scanAllWorkspacesBtn.textContent = '⏳ Scanning...';
-    }
-
-    try {
-      const tab = await getTargetSunoTab();
-      if (!tab || !tab.id) throw new Error('Suno tab not found');
-
-      const scanResult = await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        world: 'MAIN',
-        func: async () => {
-          const wsList = [];
-          let token = null;
-
-          if (window.Clerk && window.Clerk.session) {
-            token = await window.Clerk.session.getToken();
-          }
-
-          const authHeader = token ? { 'Authorization': `Bearer ${token}` } : {};
-
-          // 1. Try API endpoints for project/workspace list
-          const endpoints = [
-            'https://studio-api.suno.ai/api/project/',
-            'https://studio-api.suno.ai/api/projects/',
-            'https://studio-api.suno.ai/api/workspace/',
-            'https://studio-api.suno.ai/api/workspaces/'
-          ];
-
-          for (const ep of endpoints) {
-            try {
-              const res = await fetch(ep, {
-                credentials: 'include',
-                headers: { ...authHeader }
-              });
-              if (res.ok) {
-                const data = await res.json();
-                const items = Array.isArray(data) ? data : (data.projects || data.workspaces || []);
-                items.forEach(p => {
-                  if (p && (p.id || p.project_id) && (p.name || p.title)) {
-                    const id = p.id || p.project_id;
-                    const name = p.name || p.title;
-                    const count = p.clip_count || p.song_count || (p.clips ? p.clips.length : 0);
-                    if (!wsList.some(w => w.id === id)) {
-                      wsList.push({ id, name, count, clips: p.clips || [] });
-                    }
-                  }
-                });
-                if (wsList.length > 0) break;
-              }
-            } catch(e) {}
-          }
-
-          // 2. DOM/React Scrape if on Library / Workspaces page (suno.com/me or Library)
-          document.querySelectorAll('a[href*="/workspace/"], a[href*="/project/"], div[role="button"], div[class*="Workspace"], div[class*="workspace"], div[role="row"]').forEach(el => {
-            const link = el.tagName === 'A' ? el.href : (el.querySelector('a') ? el.querySelector('a').href : '');
-            const m = link.match(/\/(workspace|project)\/([a-f0-9-]+)/i);
-            const id = m ? m[2] : null;
-            
-            const titleEl = el.querySelector('h3, h4, [class*="title"], [class*="Title"], [class*="name"]');
-            const name = titleEl ? titleEl.textContent.trim() : el.textContent.split('\n')[0].trim();
-            
-            const countMatch = el.textContent.match(/(\d+)\s*(songs?|tracks?|bài hát)/i);
-            const count = countMatch ? parseInt(countMatch[1]) : 0;
-
-            if (name && name.length > 1 && !name.includes('Create new') && !name.includes('Library') && !name.includes('New Workspace')) {
-              const existing = wsList.find(w => w.name.toLowerCase() === name.toLowerCase() || (id && w.id === id));
-              if (!existing) {
-                wsList.push({ id: id || `dom_${wsList.length}`, name, count, clips: [] });
-              } else if (!existing.count && count) {
-                existing.count = count;
-              }
-            }
-          });
-
-          // 3. For each workspace with an ID, fetch its clip IDs in parallel for 100% accurate count
-          for (const ws of wsList) {
-            if (ws.id && !ws.id.startsWith('dom_')) {
-              try {
-                const clipRes = await fetch(`https://studio-api.suno.ai/api/project_clips/${ws.id}/?page=1`, {
-                  credentials: 'include',
-                  headers: { ...authHeader }
-                });
-                if (clipRes.ok) {
-                  const clipData = await clipRes.json();
-                  const clips = Array.isArray(clipData) ? clipData : (clipData.project_clips || clipData.clips || clipData.playlist_clips || []);
-                  ws.clips = clips.map(c => (c.id || c.clip?.id || c)).filter(Boolean);
-                  if (!ws.count || ws.count < ws.clips.length) {
-                    ws.count = ws.clips.length;
-                  }
-                }
-              } catch(e) {}
-            }
-          }
-
-          return wsList;
-        }
-      });
-
-      const list = scanResult?.[0]?.result || [];
-      if (list && list.length > 0) {
-        detectedWorkspaces = list;
-        renderWorkspaceDropdown();
-        setStatus(`📁 Auto-scanned ${list.length} workspaces in your library with 100% accuracy!`, 'success');
-      }
-    } catch(err) {
-      console.warn('[scanAllWorkspaces note]', err);
-    } finally {
-      if (scanAllWorkspacesBtn) {
-        scanAllWorkspacesBtn.disabled = false;
-        scanAllWorkspacesBtn.textContent = '🔄 Scan All';
-      }
-    }
-  }
-
-  function renderWorkspaceDropdown() {
-    if (!workspaceSelectDropdown) return;
-    workspaceSelectDropdown.innerHTML = '';
-
-    const defaultOpt = document.createElement('option');
-    defaultOpt.value = 'current';
-    defaultOpt.textContent = `📁 ${currentWorkspaceName || 'Active Workspace'} (Current)`;
-    workspaceSelectDropdown.appendChild(defaultOpt);
-
-    detectedWorkspaces.forEach(ws => {
-      const opt = document.createElement('option');
-      opt.value = ws.id;
-
-      // Calculate downloaded stats with exact clip matching
-      const totalSongs = ws.count || (ws.clips ? ws.clips.length : 0);
-      let downloadedCount = 0;
-      if (ws.clips && ws.clips.length > 0) {
-        downloadedCount = ws.clips.filter(cid => downloadedUuidSet.has(cid)).length;
-      }
-
-      let statusEmoji = '⚪';
-      let statusText = 'Not Downloaded';
-      if (totalSongs > 0 && downloadedCount >= totalSongs) {
-        statusEmoji = '🟢';
-        statusText = `Done (${downloadedCount}/${totalSongs} Saved)`;
-      } else if (downloadedCount > 0) {
-        statusEmoji = '⚡';
-        statusText = `${downloadedCount}/${totalSongs} Saved (${totalSongs - downloadedCount} Pending)`;
-      } else if (totalSongs > 0) {
-        statusEmoji = '⚡';
-        statusText = `0/${totalSongs} Saved (${totalSongs} Pending)`;
-      }
-
-      opt.textContent = `${statusEmoji} ${ws.name} — ${statusText}`;
-      workspaceSelectDropdown.appendChild(opt);
-    });
-
-    workspaceSelectDropdown.onchange = async () => {
-      const selectedId = workspaceSelectDropdown.value;
-      if (selectedId === 'current') return;
-
-      const ws = detectedWorkspaces.find(w => w.id === selectedId);
-      if (ws) {
-        currentWorkspaceName = ws.name;
-        if (workspaceNameDisplay) workspaceNameDisplay.textContent = `📁 ${ws.name}`;
-        if (wsDisplayName) wsDisplayName.textContent = ws.name;
-        if (creatorAlbumName) creatorAlbumName.value = ws.name;
-        if (distroAlbumTitle) distroAlbumTitle.value = ws.name;
-
-        // If it has a real UUID, navigate to it or trigger scan
-        if (ws.id && !ws.id.startsWith('dom_')) {
-          const tab = await getTargetSunoTab();
-          if (tab && tab.id) {
-            chrome.tabs.update(tab.id, { url: `https://suno.com/workspace/${ws.id}` }, () => {
-              setTimeout(runSmartScan, 1500);
-            });
-          }
-        } else {
-          runSmartScan();
-        }
-      }
-    };
-  }
-
-  if (scanAllWorkspacesBtn) {
-    scanAllWorkspacesBtn.addEventListener('click', scanAllWorkspaces);
-  }
-
   // Open external links reliably in a new tab
   document.querySelectorAll('a[target="_blank"]').forEach(a => {
     a.addEventListener('click', (e) => {
@@ -4477,6 +4208,5 @@ Pieces of you... still remain...
     }
     refreshCreditBadge();
     runSmartScan();
-    setTimeout(scanAllWorkspaces, 1200);
   });
 });
