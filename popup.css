@@ -805,6 +805,11 @@ textarea {
   background: rgba(255, 255, 255, 0.1);
 }
 
+.delete-track-btn:hover {
+  background: rgba(255, 71, 87, 0.25) !important;
+  transform: scale(1.2) !important;
+}
+
 /* Mini Audio Player Bar */
 .mini-player-bar {
   background: rgba(26, 18, 21, 0.95);

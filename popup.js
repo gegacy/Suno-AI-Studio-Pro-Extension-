@@ -246,18 +246,21 @@ document.addEventListener('DOMContentLoaded', () => {
           if (bitDepthSelect) bitDepthSelect.value = '24';
         }
 
-        // Instant Cache Restoration: Restore all tracks in 0ms without blank reloading
+        // Instant Cache Restoration: Restore verified tracks without ghost clips
         if (result && Array.isArray(result.suno_cached_tracks) && result.suno_cached_tracks.length > 0) {
-          detectedTracks = result.suno_cached_tracks.map(t => {
-            const isDownloaded = downloadedUuidSet.has(t.uuid);
-            return { ...t, isDownloaded };
-          });
+          detectedTracks = result.suno_cached_tracks
+            .filter(t => t && t.uuid && !t.uuid.startsWith('a8fb7c8e') && !t.title?.includes('Suno_a8fb7c8e'))
+            .map(t => {
+              const isDownloaded = downloadedUuidSet.has(t.uuid);
+              return { ...t, isDownloaded };
+            });
           if (result.suno_cached_ws_name) {
             currentWorkspaceName = result.suno_cached_ws_name;
             if (workspaceNameDisplay) workspaceNameDisplay.textContent = `📁 ${currentWorkspaceName}`;
           }
           renderTrackList();
           if (scanStatus) scanStatus.textContent = `⚡ Ready! ${detectedTracks.length} tracks loaded from workspace`;
+          saveTrackCache();
         }
         if (result && result.hasOwnProperty('suno_bypass_cover_upload')) {
           if (bypassCoverUploadCb) bypassCoverUploadCb.checked = result.suno_bypass_cover_upload;
@@ -512,6 +515,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <button class="action-icon-btn ab-compare-btn" title="A/B Compare with Sister Take" data-index="${index}">⚡</button>
           <button class="action-icon-btn preview-btn" title="Play Preview" data-index="${index}">${isPlaying ? '⏸️' : '▶️'}</button>
           <button class="action-icon-btn single-dl-btn" title="Quick Download WAV" data-index="${index}">📥</button>
+          <button class="action-icon-btn delete-track-btn" title="Remove track from list" data-index="${index}">🗑️</button>
         </div>
       `;
 
@@ -545,6 +549,17 @@ document.addEventListener('DOMContentLoaded', () => {
         e.stopPropagation();
         await downloadSingleTrack(track, index);
       });
+
+      const delBtn = item.querySelector('.delete-track-btn');
+      if (delBtn) {
+        delBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          detectedTracks = detectedTracks.filter(t => t.uuid !== track.uuid);
+          saveTrackCache();
+          renderTrackList();
+          setStatus(`🗑️ Removed "${track.title || 'Track'}" from list`, 'info');
+        });
+      }
 
       trackList.appendChild(item);
     });
