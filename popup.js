@@ -3936,25 +3936,41 @@ Pieces of you... still remain...
       return;
     }
 
-    if (distroStatusText) distroStatusText.textContent = `🌐 Opening DistroKid upload portal & auto-filling form...`;
+    if (distroStatusText) distroStatusText.textContent = `🌐 Finding DistroKid portal & auto-filling form...`;
 
     try {
-      chrome.tabs.create({ url: 'https://distrokid.com/new/' }, (tab) => {
-        if (!tab || !tab.id) return;
+      // 1. Query for existing DistroKid tab first
+      chrome.tabs.query({ url: ['*://distrokid.com/*', '*://*.distrokid.com/*'] }, (tabs) => {
+        let targetTabId = null;
 
-        chrome.tabs.onUpdated.addListener(function listener(tabId, info) {
-          if (tabId === tab.id && info.status === 'complete') {
-            chrome.tabs.onUpdated.removeListener(listener);
+        const injectScriptIntoTab = (tabId) => {
+          setTimeout(() => {
+            chrome.scripting.executeScript({
+              target: { tabId: tabId },
+              world: 'MAIN',
+              func: (data) => {
+                try {
+                  const setNativeValue = (element, value) => {
+                    if (!element) return;
+                    const valueSetter = Object.getOwnPropertyDescriptor(element, 'value') ? Object.getOwnPropertyDescriptor(element, 'value').set : null;
+                    const prototype = Object.getPrototypeOf(element);
+                    const prototypeValueSetter = Object.getOwnPropertyDescriptor(prototype, 'value') ? Object.getOwnPropertyDescriptor(prototype, 'value').set : null;
+                    
+                    if (prototypeValueSetter && valueSetter !== prototypeValueSetter) {
+                      prototypeValueSetter.call(element, value);
+                    } else if (valueSetter) {
+                      valueSetter.call(element, value);
+                    } else {
+                      element.value = value;
+                    }
+                    element.dispatchEvent(new Event('input', { bubbles: true }));
+                    element.dispatchEvent(new Event('change', { bubbles: true }));
+                  };
 
-            setTimeout(() => {
-              chrome.scripting.executeScript({
-                target: { tabId: tab.id },
-                world: 'MAIN',
-                func: (data) => {
-                  try {
-                    // 1. Set number of songs
+                  const fillAllFields = () => {
+                    // A. Song Count Dropdown
                     const songCount = data.songs.length;
-                    const songCountSelect = document.querySelector('select[name="numSongs"], #numSongs, select[name="number_of_songs"], select[id*="num_songs"]');
+                    const songCountSelect = document.querySelector('select[name="numSongs"], #numSongs, select[name="number_of_songs"], select[id*="num_songs"], select[name*="quantity"]');
                     if (songCountSelect) {
                       for (const opt of songCountSelect.options) {
                         if (parseInt(opt.value) === songCount || opt.text.startsWith(String(songCount))) {
@@ -3965,23 +3981,15 @@ Pieces of you... still remain...
                       }
                     }
 
-                    // 2. Set Artist Name
+                    // B. Artist / Band Name
                     const artistInput = document.querySelector('input[name="artist_name"], #artist_name, input[name="artist"], input[placeholder*="Artist" i]');
-                    if (artistInput) {
-                      artistInput.value = data.artist;
-                      artistInput.dispatchEvent(new Event('input', { bubbles: true }));
-                      artistInput.dispatchEvent(new Event('change', { bubbles: true }));
-                    }
+                    if (artistInput) setNativeValue(artistInput, data.artist);
 
-                    // 3. Set Album Title
+                    // C. Album / Release Title
                     const albumInput = document.querySelector('input[name="album_title"], #album_title, input[name="release_title"], input[placeholder*="Album" i]');
-                    if (albumInput) {
-                      albumInput.value = data.albumTitle;
-                      albumInput.dispatchEvent(new Event('input', { bubbles: true }));
-                      albumInput.dispatchEvent(new Event('change', { bubbles: true }));
-                    }
+                    if (albumInput) setNativeValue(albumInput, data.albumTitle);
 
-                    // 4. Set Genre
+                    // D. Primary Genre
                     const genreSelect = document.querySelector('select[name="genre"], #genre, select[name="primary_genre"]');
                     if (genreSelect) {
                       for (const opt of genreSelect.options) {
@@ -3993,54 +4001,106 @@ Pieces of you... still remain...
                       }
                     }
 
-                    // 5. Fill Track Titles & Songwriters
+                    // E. Track Titles & Songwriter Credits
                     data.songs.forEach((song, i) => {
                       const num = i + 1;
                       const titleInput = document.querySelector(`input[name="song_title_${num}"], #song_title_${num}, input[name="track_title_${num}"], input[name="title_${num}"]`);
-                      if (titleInput) {
-                        titleInput.value = song.title;
-                        titleInput.dispatchEvent(new Event('input', { bubbles: true }));
-                        titleInput.dispatchEvent(new Event('change', { bubbles: true }));
-                      }
+                      if (titleInput) setNativeValue(titleInput, song.title);
 
                       const swInput = document.querySelector(`input[name="songwriter_real_name_${num}"], input[name="songwriter_${num}"], input[name="composer_${num}"]`);
-                      if (swInput) {
-                        swInput.value = data.songwriter;
-                        swInput.dispatchEvent(new Event('input', { bubbles: true }));
-                        swInput.dispatchEvent(new Event('change', { bubbles: true }));
-                      }
+                      if (swInput) setNativeValue(swInput, data.songwriter);
                     });
+                  };
 
-                    // 6. Floating Suno Studio Companion Banner on DistroKid
-                    let companion = document.getElementById('suno-distro-companion');
-                    if (!companion) {
-                      companion = document.createElement('div');
-                      companion.id = 'suno-distro-companion';
-                      companion.style.cssText = 'position:fixed; bottom:24px; right:24px; z-index:9999999; background:linear-gradient(145deg, #10ac84, #120d0f); border:2px solid #2ed573; color:#f4e9dc; padding:14px 18px; border-radius:12px; box-shadow:0 12px 40px rgba(0,0,0,0.8); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; font-size:12px; display:flex; flex-direction:column; gap:8px; max-width:340px; animation:slideIn 0.3s ease;';
-                      companion.innerHTML = `
-                        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
-                          <span style="font-weight:800; color:#2ed573; font-size:13px;">⚡ Suno AI Studio Pro Companion</span>
-                          <button id="suno-companion-close" style="background:none; border:none; color:#a4b0be; cursor:pointer; font-size:16px;">✕</button>
-                        </div>
-                        <div>✅ Auto-filled <strong>${data.songs.length} tracks</strong> for release <em>"${data.albumTitle}"</em> by <strong>${data.artist}</strong>!</div>
-                        <div style="font-size:11px; color:#a4b0be; line-height:1.4;">📁 Mastered -14 LUFS WAV files & 3000px cover artwork are ready in your <code>Downloads/Suno_Studio/</code> folder. Just attach them above!</div>
-                      `;
-                      document.body.appendChild(companion);
-                      document.getElementById('suno-companion-close').onclick = () => companion.remove();
-                    }
-                  } catch(e) {
-                    console.error('[DistroKid Bridge Error]', e);
+                  // Run immediate + 3 retry passes for dynamically rendered fields
+                  fillAllFields();
+                  setTimeout(fillAllFields, 800);
+                  setTimeout(fillAllFields, 1800);
+                  setTimeout(fillAllFields, 3000);
+
+                  // F. Floating Suno Studio Companion Dashboard on DistroKid
+                  let companion = document.getElementById('suno-distro-companion');
+                  if (!companion) {
+                    companion = document.createElement('div');
+                    companion.id = 'suno-distro-companion';
+                    companion.style.cssText = 'position:fixed; bottom:20px; right:20px; z-index:9999999; background:linear-gradient(145deg, #10ac84, #120d0f); border:2px solid #2ed573; color:#f4e9dc; padding:14px 18px; border-radius:12px; box-shadow:0 12px 40px rgba(0,0,0,0.85); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; font-size:12px; display:flex; flex-direction:column; gap:8px; max-width:360px; max-height:85vh; overflow-y:auto; animation:slideIn 0.3s ease;';
+                    
+                    let trackItemsHtml = data.songs.map((s, idx) => `
+                      <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; background:rgba(0,0,0,0.4); padding:4px 8px; border-radius:5px; font-size:11px;">
+                        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><strong>#${idx+1}</strong> ${s.title}</span>
+                        <button class="suno-copy-btn" data-text="${s.title.replace(/"/g, '&quot;')}" style="background:#2ed573; color:#120d0f; border:none; border-radius:4px; padding:2px 6px; font-size:9.5px; font-weight:bold; cursor:pointer;">Copy</button>
+                      </div>
+                    `).join('');
+
+                    companion.innerHTML = `
+                      <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+                        <span style="font-weight:800; color:#2ed573; font-size:13px;">⚡ Suno AI Studio Pro Companion</span>
+                        <button id="suno-companion-close" style="background:none; border:none; color:#a4b0be; cursor:pointer; font-size:16px;">✕</button>
+                      </div>
+                      <div style="font-size:11.5px;">✅ Release: <strong>"${data.albumTitle}"</strong> by <strong>${data.artist}</strong> (${data.songs.length} Tracks)</div>
+                      <div style="display:flex; flex-direction:column; gap:4px; margin:4px 0;">
+                        ${trackItemsHtml}
+                      </div>
+                      <div style="display:flex; gap:6px;">
+                        <button id="suno-refill-btn" style="flex:1; background:#2ed573; color:#120d0f; border:none; border-radius:6px; padding:6px; font-weight:800; font-size:11px; cursor:pointer;">⚡ Re-Fill All Fields</button>
+                      </div>
+                      <div style="font-size:10px; color:#a4b0be; line-height:1.3;">📁 24-bit mastered WAVs are in your <code>Downloads/Suno_Studio/</code> folder ready to attach!</div>
+                    `;
+                    document.body.appendChild(companion);
+
+                    document.getElementById('suno-companion-close').onclick = () => companion.remove();
+                    document.getElementById('suno-refill-btn').onclick = () => {
+                      fillAllFields();
+                      alert('⚡ Suno Studio: DistroKid form fields auto-filled!');
+                    };
+                    companion.querySelectorAll('.suno-copy-btn').forEach(btn => {
+                      btn.onclick = () => {
+                        navigator.clipboard.writeText(btn.getAttribute('data-text'));
+                        btn.textContent = 'Copied!';
+                        setTimeout(() => btn.textContent = 'Copy', 1500);
+                      };
+                    });
                   }
-                },
-                args: [payload]
+                } catch(e) {
+                  console.error('[DistroKid Bridge Error]', e);
+                }
+              },
+              args: [payload]
+            });
+          }, 800);
+        };
+
+        if (tabs && tabs.length > 0) {
+          // Focus existing DistroKid tab
+          targetTabId = tabs[0].id;
+          chrome.tabs.update(targetTabId, { active: true });
+          if (!tabs[0].url.includes('/new')) {
+            chrome.tabs.update(targetTabId, { url: 'https://distrokid.com/new/' }, (updatedTab) => {
+              chrome.tabs.onUpdated.addListener(function listener(tid, info) {
+                if (tid === updatedTab.id && info.status === 'complete') {
+                  chrome.tabs.onUpdated.removeListener(listener);
+                  injectScriptIntoTab(updatedTab.id);
+                }
               });
-            }, 1200);
+            });
+          } else {
+            injectScriptIntoTab(targetTabId);
           }
-        });
+        } else {
+          // Open new DistroKid upload tab
+          chrome.tabs.create({ url: 'https://distrokid.com/new/' }, (newTab) => {
+            chrome.tabs.onUpdated.addListener(function listener(tid, info) {
+              if (tid === newTab.id && info.status === 'complete') {
+                chrome.tabs.onUpdated.removeListener(listener);
+                injectScriptIntoTab(newTab.id);
+              }
+            });
+          });
+        }
       });
 
-      if (distroStatusText) distroStatusText.textContent = `✅ DistroKid portal launched & release metadata auto-filled!`;
-      setStatus(`🚀 DistroKid upload portal launched with album metadata!`, 'success');
+      if (distroStatusText) distroStatusText.textContent = `✅ DistroKid portal connected & metadata auto-filled!`;
+      setStatus(`🚀 DistroKid upload portal connected with album metadata!`, 'success');
     } catch(err) {
       if (distroStatusText) distroStatusText.textContent = `❌ Error: ${err.message}`;
     }
