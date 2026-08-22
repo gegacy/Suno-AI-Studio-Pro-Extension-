@@ -35,7 +35,30 @@ document.addEventListener('DOMContentLoaded', () => {
   const sidepanelToggleBtn = document.getElementById('sidepanel-toggle-btn');
   const settingsToggleBtn = document.getElementById('settings-toggle-btn');
   const settingsPanel = document.getElementById('settings-panel');
+  const autoSaveStatusPill = document.getElementById('auto-save-status-pill');
   const tagPillsRow = document.getElementById('tag-pills-row');
+
+  let autoSaveTimer = null;
+  function triggerAutoSaveFlash() {
+    if (!autoSaveStatusPill) return;
+    autoSaveStatusPill.innerHTML = '<span style="width: 5px; height: 5px; background: #2ed573; border-radius: 50%; display: inline-block;"></span> 💾 Saved!';
+    autoSaveStatusPill.style.background = 'rgba(46, 213, 115, 0.35)';
+    autoSaveStatusPill.style.borderColor = '#2ed573';
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer = setTimeout(() => {
+      autoSaveStatusPill.innerHTML = '<span style="width: 5px; height: 5px; background: #2ed573; border-radius: 50%; display: inline-block;"></span> 💾 Auto-Save Active';
+      autoSaveStatusPill.style.background = 'rgba(46, 213, 115, 0.15)';
+      autoSaveStatusPill.style.borderColor = 'rgba(46, 213, 115, 0.3)';
+    }, 1200);
+  }
+
+  function autoSave(key, value) {
+    const obj = {};
+    obj[key] = value;
+    chrome.storage.local.set(obj, () => {
+      triggerAutoSaveFlash();
+    });
+  }
 
   // 🚀 1-Click Music Distribution (DistroKid) Elements
   const distroArtistName = document.getElementById('distro-artist-name');
@@ -232,10 +255,22 @@ document.addEventListener('DOMContentLoaded', () => {
         'suno_concurrency', 
         'suno_export_artwork',
         'suno_export_stems',
+        'suno_export_lyrics',
+        'suno_folder_organize',
         'suno_auto_master',
         'suno_embed_metadata',
         'suno_custom_artist',
-        'suno_bit_depth'
+        'suno_bit_depth',
+        'suno_sample_rate',
+        'suno_naming_format',
+        'suno_burn_eq_wav',
+        'suno_mastering_preset',
+        'suno_eq_gains',
+        'suno_distro_artist',
+        'suno_distro_album',
+        'suno_distro_genre',
+        'suno_distro_songwriter',
+        'suno_distro_explicit'
       ], (result) => {
         if (result && Array.isArray(result.suno_downloaded_ids)) {
           downloadedUuidSet = new Set(result.suno_downloaded_ids);
@@ -244,6 +279,19 @@ document.addEventListener('DOMContentLoaded', () => {
           if (bitDepthSelect) bitDepthSelect.value = String(result.suno_bit_depth);
         } else {
           if (bitDepthSelect) bitDepthSelect.value = '24';
+        }
+        if (result && result.hasOwnProperty('suno_sample_rate')) {
+          if (sampleRateSelect) sampleRateSelect.value = String(result.suno_sample_rate);
+        } else {
+          if (sampleRateSelect) sampleRateSelect.value = '48000';
+        }
+        if (result && result.hasOwnProperty('suno_naming_format')) {
+          if (namingFormatSelect) namingFormatSelect.value = String(result.suno_naming_format);
+        }
+        if (result && result.hasOwnProperty('suno_custom_artist')) {
+          if (customArtistInput) customArtistInput.value = result.suno_custom_artist;
+        } else {
+          if (customArtistInput) customArtistInput.value = 'LO';
         }
 
         // Instant Cache Restoration: Restore verified tracks without ghost clips
@@ -281,6 +329,12 @@ document.addEventListener('DOMContentLoaded', () => {
         if (result && result.hasOwnProperty('suno_export_stems')) {
           if (exportStemsCb) exportStemsCb.checked = result.suno_export_stems;
         }
+        if (result && result.hasOwnProperty('suno_export_lyrics')) {
+          if (exportLyricsCb) exportLyricsCb.checked = result.suno_export_lyrics;
+        }
+        if (result && result.hasOwnProperty('suno_folder_organize')) {
+          if (folderOrganizeCb) folderOrganizeCb.checked = result.suno_folder_organize;
+        }
         if (result && result.hasOwnProperty('suno_auto_master')) {
           if (autoMasterCb) autoMasterCb.checked = result.suno_auto_master;
         } else {
@@ -299,6 +353,31 @@ document.addEventListener('DOMContentLoaded', () => {
         if (result && result.hasOwnProperty('suno_mastering_preset')) {
           if (masteringPresetSelect) masteringPresetSelect.value = result.suno_mastering_preset;
           applyMasteringPreset(result.suno_mastering_preset);
+        }
+        if (result && result.suno_eq_gains && typeof result.suno_eq_gains === 'object') {
+          currentEqGains = { ...currentEqGains, ...result.suno_eq_gains };
+          for (const freq of [60, 250, 1000, 4000, 12000]) {
+            const val = currentEqGains[freq] || 0;
+            if (eqSliders[freq]) eqSliders[freq].value = String(val);
+            if (eqValLabels[freq]) eqValLabels[freq].textContent = (val >= 0 ? `+${val.toFixed(1)}` : `${val.toFixed(1)}`) + 'dB';
+          }
+          updatePreviewDspGains();
+        }
+        // DistroKid Fields
+        if (result && result.hasOwnProperty('suno_distro_artist')) {
+          if (distroArtistName) distroArtistName.value = result.suno_distro_artist;
+        }
+        if (result && result.hasOwnProperty('suno_distro_album')) {
+          if (distroAlbumTitle) distroAlbumTitle.value = result.suno_distro_album;
+        }
+        if (result && result.hasOwnProperty('suno_distro_genre')) {
+          if (distroPrimaryGenre) distroPrimaryGenre.value = result.suno_distro_genre;
+        }
+        if (result && result.hasOwnProperty('suno_distro_songwriter')) {
+          if (distroSongwriterName) distroSongwriterName.value = result.suno_distro_songwriter;
+        }
+        if (result && result.hasOwnProperty('suno_distro_explicit')) {
+          if (distroExplicitSelect) distroExplicitSelect.value = result.suno_distro_explicit;
         }
         resolve();
       });
@@ -799,6 +878,8 @@ document.addEventListener('DOMContentLoaded', () => {
   if (masteringPresetSelect) {
     masteringPresetSelect.addEventListener('change', () => {
       applyMasteringPreset(masteringPresetSelect.value);
+      autoSave('suno_mastering_preset', masteringPresetSelect.value);
+      autoSave('suno_eq_gains', currentEqGains);
     });
   }
 
@@ -812,6 +893,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (label) label.textContent = (val >= 0 ? `+${val.toFixed(1)}` : `${val.toFixed(1)}`) + 'dB';
         if (masteringPresetSelect) masteringPresetSelect.value = 'flat';
         updatePreviewDspGains();
+        autoSave('suno_eq_gains', currentEqGains);
       });
     }
   }
@@ -2510,108 +2592,134 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Save settings when changed
-  if (bypassCoverUploadCb) {
-    bypassCoverUploadCb.addEventListener('change', () => {
-      const val = bypassCoverUploadCb.checked;
-      chrome.storage.local.set({ suno_bypass_cover_upload: val });
-      syncSettingsToPage({ suno_bypass_cover_upload: val });
+  // Real-Time Auto-Save Listeners for All Settings
+  if (namingFormatSelect) {
+    namingFormatSelect.addEventListener('change', () => {
+      autoSave('suno_naming_format', namingFormatSelect.value);
+    });
+  }
+
+  if (sampleRateSelect) {
+    sampleRateSelect.addEventListener('change', () => {
+      autoSave('suno_sample_rate', parseInt(sampleRateSelect.value) || 48000);
+    });
+  }
+
+  if (bitDepthSelect) {
+    bitDepthSelect.addEventListener('change', () => {
+      autoSave('suno_bit_depth', parseInt(bitDepthSelect.value) || 24);
+    });
+  }
+
+  if (concurrencySelect) {
+    concurrencySelect.addEventListener('change', () => {
+      autoSave('suno_concurrency', parseInt(concurrencySelect.value) || 3);
+    });
+  }
+
+  if (customArtistInput) {
+    customArtistInput.addEventListener('input', () => {
+      const val = customArtistInput.value.trim();
+      autoSave('suno_custom_artist', val);
+      if (distroArtistName && !distroArtistName.value) {
+        distroArtistName.value = val;
+        autoSave('suno_distro_artist', val);
+      }
     });
   }
 
   if (scrambleStrengthSelect) {
     scrambleStrengthSelect.addEventListener('change', () => {
       const val = scrambleStrengthSelect.value;
-      chrome.storage.local.set({ suno_scramble_strength: val });
+      autoSave('suno_scramble_strength', val);
       syncSettingsToPage({ suno_scramble_strength: val });
     });
   }
 
-  if (bitDepthSelect) {
-    bitDepthSelect.addEventListener('change', () => {
-      chrome.storage.local.set({ suno_bit_depth: parseInt(bitDepthSelect.value) || 24 });
-    });
-  }
-
-  if (concurrencySelect) {
-    concurrencySelect.addEventListener('change', () => {
-      chrome.storage.local.set({ suno_concurrency: parseInt(concurrencySelect.value) || 3 });
-    });
-  }
-
-  if (exportArtworkCb) {
-    exportArtworkCb.addEventListener('change', () => {
-      chrome.storage.local.set({ suno_export_artwork: exportArtworkCb.checked });
-    });
-  }
-
-  if (exportStemsCb) {
-    exportStemsCb.addEventListener('change', () => {
-      chrome.storage.local.set({ suno_export_stems: exportStemsCb.checked });
+  if (bypassCoverUploadCb) {
+    bypassCoverUploadCb.addEventListener('change', () => {
+      const val = bypassCoverUploadCb.checked;
+      autoSave('suno_bypass_cover_upload', val);
+      syncSettingsToPage({ suno_bypass_cover_upload: val });
     });
   }
 
   if (autoMasterCb) {
     autoMasterCb.addEventListener('change', () => {
-      chrome.storage.local.set({ suno_auto_master: autoMasterCb.checked });
+      autoSave('suno_auto_master', autoMasterCb.checked);
     });
   }
 
   if (embedMetadataCb) {
     embedMetadataCb.addEventListener('change', () => {
-      chrome.storage.local.set({ suno_embed_metadata: embedMetadataCb.checked });
+      autoSave('suno_embed_metadata', embedMetadataCb.checked);
     });
   }
 
-  if (customArtistInput) {
-    customArtistInput.addEventListener('input', () => {
-      chrome.storage.local.set({ suno_custom_artist: customArtistInput.value.trim() });
+  if (exportLyricsCb) {
+    exportLyricsCb.addEventListener('change', () => {
+      autoSave('suno_export_lyrics', exportLyricsCb.checked);
+    });
+  }
+
+  if (exportArtworkCb) {
+    exportArtworkCb.addEventListener('change', () => {
+      autoSave('suno_export_artwork', exportArtworkCb.checked);
+    });
+  }
+
+  if (exportStemsCb) {
+    exportStemsCb.addEventListener('change', () => {
+      autoSave('suno_export_stems', exportStemsCb.checked);
+    });
+  }
+
+  if (folderOrganizeCb) {
+    folderOrganizeCb.addEventListener('change', () => {
+      autoSave('suno_folder_organize', folderOrganizeCb.checked);
     });
   }
 
   if (burnEqWavCb) {
     burnEqWavCb.addEventListener('change', () => {
-      chrome.storage.local.set({ suno_burn_eq_wav: burnEqWavCb.checked });
+      autoSave('suno_burn_eq_wav', burnEqWavCb.checked);
     });
   }
 
   if (masteringPresetSelect) {
     masteringPresetSelect.addEventListener('change', () => {
-      chrome.storage.local.set({ suno_mastering_preset: masteringPresetSelect.value });
+      autoSave('suno_mastering_preset', masteringPresetSelect.value);
     });
   }
 
-  if (creatorAlbumName) {
-    creatorAlbumName.addEventListener('input', () => {
-      const val = creatorAlbumName.value.trim();
-      chrome.storage.local.set({ suno_creator_album: val });
-      if (distroAlbumTitle) {
-        distroAlbumTitle.value = val || 'Studio Masterpiece Vol 1';
-      }
+  // Auto-Save DistroKid Release Settings
+  if (distroArtistName) {
+    distroArtistName.addEventListener('input', () => {
+      autoSave('suno_distro_artist', distroArtistName.value.trim());
     });
   }
 
-  if (creatorGeminiKey) {
-    creatorGeminiKey.addEventListener('input', () => {
-      chrome.storage.local.set({ suno_gemini_key: creatorGeminiKey.value.trim() });
+  if (distroAlbumTitle) {
+    distroAlbumTitle.addEventListener('input', () => {
+      autoSave('suno_distro_album', distroAlbumTitle.value.trim());
     });
   }
 
-  if (creatorMoodSelect) {
-    creatorMoodSelect.addEventListener('change', () => {
-      chrome.storage.local.set({ suno_creator_mood: creatorMoodSelect.value });
+  if (distroPrimaryGenre) {
+    distroPrimaryGenre.addEventListener('change', () => {
+      autoSave('suno_distro_genre', distroPrimaryGenre.value);
     });
   }
 
-  if (creatorVocalSelect) {
-    creatorVocalSelect.addEventListener('change', () => {
-      chrome.storage.local.set({ suno_creator_vocal: creatorVocalSelect.value });
+  if (distroSongwriterName) {
+    distroSongwriterName.addEventListener('input', () => {
+      autoSave('suno_distro_songwriter', distroSongwriterName.value.trim());
     });
   }
 
-  if (creatorLangSelect) {
-    creatorLangSelect.addEventListener('change', () => {
-      chrome.storage.local.set({ suno_creator_lang: creatorLangSelect.value });
+  if (distroExplicitSelect) {
+    distroExplicitSelect.addEventListener('change', () => {
+      autoSave('suno_distro_explicit', distroExplicitSelect.value);
     });
   }
 
