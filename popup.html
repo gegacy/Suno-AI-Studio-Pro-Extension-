@@ -141,21 +141,21 @@
 
       <!-- 🤖 AI Song & Album Auto-Creator (from YouTube Link or Reference) -->
       <div class="creator-tool-box">
-        <details id="creator-drawer">
-          <summary>✨ <strong>Auto-Create Songs & Albums (AI Music Agent)</strong></summary>
+        <details id="creator-drawer" open>
+          <summary>⚡ <strong>1-Click AI Music Autopilot (Create ➔ Master ➔ Distribute)</strong></summary>
           <div class="creator-sub-box">
             <div class="creator-input-group">
-              <label for="creator-ref-input">🔗 Reference YouTube Link or Song Vibe:</label>
+              <label for="creator-ref-input"><strong>1️⃣ Reference YouTube Link or Song Vibe:</strong></label>
               <input type="text" id="creator-ref-input" class="creator-input" placeholder="Paste YouTube link (e.g. https://youtu.be/1yhRviwg0UY) or type vibe..." value="https://youtu.be/1yhRviwg0UY">
             </div>
 
             <div class="creator-grid-row">
               <div class="creator-input-group">
-                <label for="creator-album-name">📁 Album / Project Name:</label>
-                <input type="text" id="creator-album-name" class="creator-input" placeholder="e.g. Vietnam Chill R&B 2026" value="Studio Masterpiece Vol 1">
+                <label for="creator-album-name"><strong>2️⃣ Album Name:</strong></label>
+                <input type="text" id="creator-album-name" class="creator-input" placeholder="e.g. Studio Masterpiece Vol 1" value="Studio Masterpiece Vol 1">
               </div>
               <div class="creator-input-group">
-                <label for="creator-song-count">🔢 Song Count (Batch):</label>
+                <label for="creator-song-count"><strong>3️⃣ Song Count:</strong></label>
                 <select id="creator-song-count" class="custom-select" style="padding: 4px 6px; font-size: 11px;">
                   <option value="1">1 Song (2 Takes)</option>
                   <option value="2" selected>2 Songs (4 Takes)</option>
@@ -221,12 +221,15 @@
             </div>
 
             <div class="creator-action-row">
-              <button id="creator-generate-btn" class="btn-create-auto">
-                ⚡ 1-Click Auto-Create Album on Suno
+              <button id="creator-generate-btn" class="btn-create-auto" style="padding: 9px 12px; font-size: 12.5px;">
+                ⚡ 1-Click Autopilot: Create, Master & Download Album
               </button>
+              <div style="font-size: 9.5px; color: #a4b0be; text-align: center; margin-top: 4px; line-height: 1.3;">
+                ✨ <em>100% Automated: Writes unique lyrics ➔ Masters -14 LUFS ➔ Downloads WAVs ➔ Prepares Spotify release!</em>
+              </div>
             </div>
 
-            <div id="creator-progress-box" class="creator-progress-box" style="display:none;">
+            <div id="creator-progress-box" class="creator-progress-box" style="display:none; margin-top: 6px;">
               <div class="creator-progress-bar"><div id="creator-progress-fill" class="creator-progress-fill"></div></div>
               <span id="creator-status-text" class="creator-status-text">Analyzing reference link...</span>
             </div>

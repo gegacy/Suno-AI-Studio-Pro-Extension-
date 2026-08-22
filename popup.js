@@ -3847,7 +3847,11 @@ Pieces of you... still remain...
 
   if (creatorAlbumName) {
     creatorAlbumName.addEventListener('input', () => {
-      chrome.storage.local.set({ suno_creator_album: creatorAlbumName.value.trim() });
+      const val = creatorAlbumName.value.trim();
+      chrome.storage.local.set({ suno_creator_album: val });
+      if (distroAlbumTitle) {
+        distroAlbumTitle.value = val || 'Studio Masterpiece Vol 1';
+      }
     });
   }
 
