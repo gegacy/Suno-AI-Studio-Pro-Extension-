@@ -189,9 +189,16 @@ document.addEventListener('DOMContentLoaded', () => {
   let favoriteUuidSet = new Set();
   let currentWorkspaceName = 'Suno_Workspace';
   let currentPlayingUuid = null;
-  let currentFilter = 'new'; // 'new' | 'favorites' | 'downloaded' | 'all'
+  let currentFilter = 'all'; // Default to show all scanned tracks
   let searchTerm = '';
   let downloadCancelled = false;
+
+  // 🧹 Clear old temporary session data on startup
+  try {
+    localStorage.removeItem('suno_captured_clips_store');
+    localStorage.removeItem('suno_last_api_url');
+    chrome.storage.local.remove(['suno_detected_tracks', 'suno_captured_clips_store']);
+  } catch(e) {}
 
   function setStatus(text, type = 'info') {
     if (!statusMsg) return;
@@ -1989,6 +1996,13 @@ document.addEventListener('DOMContentLoaded', () => {
   async function runSmartScan() {
     if (smartScanBtn) smartScanBtn.disabled = true;
     if (scanStatus) scanStatus.textContent = '⚡ Scanning workspace & loading all tracks...';
+
+    // Clear existing tracks for a 100% fresh pristine live scan
+    detectedTracks = [];
+    if (trackList) {
+      trackList.innerHTML = '<div class="empty-state" style="padding: 24px 16px; text-align: center; color: #a4b0be; font-size: 11.5px;">⚡ Scanning workspace & loading all tracks...</div>';
+    }
+    updateCounts();
 
     try {
       const tab = await getTargetSunoTab();
@@ -4016,14 +4030,12 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // 🔄 Automatic Cleanup & State Flush on Extension Close
+  // 🔄 Automatic Cleanup & Clear Stale Data on Extension Close
   const handleExtensionClose = () => {
     try {
-      saveTrackCache();
-      chrome.storage.local.set({
-        suno_last_active_workspace: currentWorkspaceName,
-        suno_last_close_timestamp: Date.now()
-      });
+      chrome.storage.local.remove(['suno_detected_tracks', 'suno_captured_clips_store']);
+      localStorage.removeItem('suno_captured_clips_store');
+      localStorage.removeItem('suno_last_api_url');
     } catch(e) {}
   };
 
@@ -4051,14 +4063,12 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   } catch(e) {}
 
-  // Initialize
-  loadSettings().then(() => {
-    if (bypassCoverUploadCb && scrambleStrengthSelect) {
-      syncSettingsToPage({
-        suno_bypass_cover_upload: bypassCoverUploadCb.checked,
-        suno_scramble_strength: scrambleStrengthSelect.value
-      });
-    }
-    runSmartScan();
-  });
+  // 🚀 Start Fresh Live Scan Immediately
+  if (bypassCoverUploadCb && scrambleStrengthSelect) {
+    syncSettingsToPage({
+      suno_bypass_cover_upload: bypassCoverUploadCb.checked,
+      suno_scramble_strength: scrambleStrengthSelect.value
+    });
+  }
+  runSmartScan();
 });
