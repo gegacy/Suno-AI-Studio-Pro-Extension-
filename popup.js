@@ -84,6 +84,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const distroExportPkgBtn = document.getElementById('distro-export-pkg-btn');
   const distroStatusBox = document.getElementById('distro-status-box');
   const distroStatusText = document.getElementById('distro-status-text');
+  let localFolderFiles = { wavs: [], arts: [] };
 
   // Filter tab buttons
   const tabAll = document.getElementById('tab-all');
@@ -736,6 +737,40 @@ document.addEventListener('DOMContentLoaded', () => {
     renderDistroSongPicker();
   }
 
+  function updateFolderMatchStatus() {
+    if (!distroSelectedFolderText) return;
+    const selectedTracks = detectedTracks.filter(t => t.selected);
+    const wavCount = (localFolderFiles && localFolderFiles.wavs) ? localFolderFiles.wavs.length : 0;
+    const artCount = (localFolderFiles && localFolderFiles.arts) ? localFolderFiles.arts.length : 0;
+
+    if (wavCount === 0 && artCount === 0) {
+      distroSelectedFolderText.textContent = 'Auto-matches Cover Art & Mastered WAVs for 1-Click Attachment';
+      distroSelectedFolderText.style.color = '#a4b0be';
+      return;
+    }
+
+    let matchedCount = 0;
+    selectedTracks.forEach(t => {
+      const titleClean = (t.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const found = localFolderFiles.wavs.find(f => {
+        const fClean = f.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+        return (titleClean && fClean.includes(titleClean)) || (t.uuid && f.name.includes(t.uuid.substring(0, 8)));
+      });
+      if (found) matchedCount++;
+    });
+
+    if (matchedCount > 0 && matchedCount === selectedTracks.length) {
+      distroSelectedFolderText.textContent = `✅ Perfect Match: All ${matchedCount} picked songs matched from local folder!`;
+      distroSelectedFolderText.style.color = '#2ed573';
+    } else if (matchedCount > 0) {
+      distroSelectedFolderText.textContent = `✅ Ready: ${matchedCount}/${selectedTracks.length} picked songs matched (${wavCount} WAVs in folder)`;
+      distroSelectedFolderText.style.color = '#2ed573';
+    } else {
+      distroSelectedFolderText.textContent = `📁 Ready: ${selectedTracks.length} picked songs • ${wavCount} Mastered WAVs selected from folder!`;
+      distroSelectedFolderText.style.color = '#2ed573';
+    }
+  }
+
   // ===== 🎵 MANUAL SONG PICKER FOR DISTRIBUTION (DISTROKID) =====
   function renderDistroSongPicker() {
     if (!distroSongsChecklist) return;
@@ -750,11 +785,24 @@ document.addEventListener('DOMContentLoaded', () => {
     const selectedTracks = detectedTracks.filter(t => t.selected);
     if (distroPickCount) distroPickCount.textContent = selectedTracks.length;
 
+    updateFolderMatchStatus();
+
     detectedTracks.forEach((track, idx) => {
       const numPrefix = String(idx + 1).padStart(2, '0');
       const isFav = favoriteUuidSet && favoriteUuidSet.has(track.uuid);
       const row = document.createElement('div');
       row.className = `distro-song-row ${track.selected ? 'selected' : ''}`;
+
+      // Check if matching local WAV exists in folder
+      const titleClean = (track.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const hasLocalWav = localFolderFiles && localFolderFiles.wavs && localFolderFiles.wavs.some(f => {
+        const fClean = f.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+        return (titleClean && fClean.includes(titleClean)) || (track.uuid && f.name.includes(track.uuid.substring(0, 8)));
+      });
+
+      const wavBadge = hasLocalWav 
+        ? '<span style="font-size:8px; padding:1px 4px; border-radius:3px; background:rgba(46, 213, 115, 0.2); color:#2ed573; border:1px solid rgba(46, 213, 115, 0.4); margin-right:4px;">📁 WAV Ready</span>' 
+        : '';
 
       const durStr = track.duration 
         ? `${Math.floor(track.duration / 60)}:${String(Math.floor(track.duration % 60)).padStart(2, '0')}` 
@@ -764,6 +812,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <input type="checkbox" class="distro-song-cb" ${track.selected ? 'checked' : ''} style="accent-color:#10ac84; width:13px; height:13px; cursor:pointer;">
         <span class="distro-song-num">${numPrefix}</span>
         <span class="distro-song-title" title="${track.title || 'Track'}">${isFav ? '⭐ ' : ''}${track.title || 'Track ' + numPrefix}</span>
+        ${wavBadge}
         <span class="distro-song-badge">${durStr}</span>
       `;
 
@@ -786,6 +835,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const curCount = detectedTracks.filter(t => t.selected).length;
         if (distroPickCount) distroPickCount.textContent = curCount;
+        updateFolderMatchStatus();
       });
 
       distroSongsChecklist.appendChild(row);
@@ -3583,13 +3633,11 @@ document.addEventListener('DOMContentLoaded', () => {
     distroFolderInput.addEventListener('change', (e) => {
       const files = Array.from(e.target.files);
       if (files.length === 0) return;
-      const wavs = files.filter(f => f.name.endsWith('.wav') || f.name.endsWith('.flac') || f.name.endsWith('.mp3'));
-      const arts = files.filter(f => /\.(png|jpe?g)$/i.test(f.name));
-      if (distroSelectedFolderText) {
-        distroSelectedFolderText.textContent = `✅ Ready: ${arts.length > 0 ? '1 Artwork + ' : ''}${wavs.length} Mastered WAVs selected from folder!`;
-        distroSelectedFolderText.style.color = '#2ed573';
-      }
-      setStatus(`📁 Selected ${wavs.length} audio tracks from Suno_Studio/ ready for DistroKid!`, 'success');
+      localFolderFiles.wavs = files.filter(f => f.name.endsWith('.wav') || f.name.endsWith('.flac') || f.name.endsWith('.mp3'));
+      localFolderFiles.arts = files.filter(f => /\.(png|jpe?g)$/i.test(f.name));
+      updateFolderMatchStatus();
+      renderDistroSongPicker();
+      setStatus(`📁 Selected ${localFolderFiles.wavs.length} audio tracks from Suno_Studio/ ready for DistroKid!`, 'success');
     });
   }
 
