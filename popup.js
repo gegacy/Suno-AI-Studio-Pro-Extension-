@@ -2016,38 +2016,56 @@ document.addEventListener('DOMContentLoaded', () => {
         target: { tabId: tab.id },
         world: "MAIN",
         func: async () => {
-          // Extract clean active workspace name
+          // 1. Extract active workspace name & target song count
           let wsName = 'My Workspace';
+          let targetSongCount = 0;
           try {
-            const allEls = document.querySelectorAll('header *, nav *, [class*="breadcrumb"] *, h1, h2, h3, span, div');
+            const allEls = document.querySelectorAll('header *, nav *, [class*="breadcrumb"] *, h1, h2, h3, span, div, p');
             for (const el of allEls) {
-              if (el.textContent && el.textContent.includes('Workspaces')) {
-                const cleaned = el.textContent
+              const text = (el.textContent || '').trim();
+              if (text.includes('Workspaces') && (!wsName || wsName === 'My Workspace')) {
+                const cleaned = text
                   .replace(/Workspaces/gi, '')
                   .replace(/>/g, '')
                   .replace(/✎/g, '')
                   .trim();
                 if (cleaned && cleaned.length > 1 && cleaned.length < 50) {
                   wsName = cleaned;
-                  break;
                 }
+              }
+              // Detect "416 songs" counter on page
+              const songMatch = text.match(/^(\d+)\s+(?:songs?|tracks?)$/i);
+              if (songMatch && songMatch[1]) {
+                const count = parseInt(songMatch[1]);
+                if (count > targetSongCount) targetSongCount = count;
               }
             }
           } catch (e) {}
 
           const collectedMap = new Map();
 
-          // Ingest live captured clips from network interceptor
+          const addClip = (item) => {
+            if (!item) return;
+            const clip = item.clip || item;
+            if (!clip || !clip.id || collectedMap.has(clip.id)) return;
+            collectedMap.set(clip.id, {
+              uuid: clip.id,
+              title: clip.title || clip.metadata?.prompt?.substring(0, 35) || `Suno_${clip.id.substring(0, 8)}`,
+              tags: clip.metadata?.tags || '',
+              prompt: clip.metadata?.prompt || '',
+              targetUrl: clip.audio_url || `https://cdn1.suno.ai/${clip.id}.mp3`
+            });
+          };
+
+          // 2. Ingest live captured clips from network interceptor & localStorage
           try {
             const capturedClips = window.__SUNO_CAPTURED_CLIPS__ || JSON.parse(localStorage.getItem("suno_captured_clips_store") || "{}");
             for (const id in capturedClips) {
-              if (capturedClips[id] && !collectedMap.has(id)) {
-                collectedMap.set(id, capturedClips[id]);
-              }
+              if (capturedClips[id]) addClip(capturedClips[id]);
             }
           } catch (e) {}
 
-          // Extract auth token using Clerk session in MAIN world
+          // 3. Extract Clerk auth token from MAIN world
           let authHeader = {};
           try {
             if (window.Clerk && window.Clerk.session) {
@@ -2074,159 +2092,152 @@ document.addEventListener('DOMContentLoaded', () => {
             } catch (e) {}
           }
 
-          // Check if we captured the exact active API URL from the page context
-          let capturedUrl = window.lastSunoApiUrl;
-          try {
-            if (!capturedUrl) capturedUrl = localStorage.getItem("suno_last_api_url");
-          } catch (e) {}
+          // 4. Extract active workspace/project UUID from URL
+          const pageUrl = window.location.href;
+          const projectMatch = pageUrl.match(/\/project\/([a-f0-9-]+)/i) || 
+                               pageUrl.match(/\/workspace\/([a-f0-9-]+)/i) || 
+                               pageUrl.match(/\/playlist\/([a-f0-9-]+)/i) ||
+                               pageUrl.match(/wid=([a-f0-9-]+)/i) ||
+                               pageUrl.match(/workspace_id=([a-f0-9-]+)/i) ||
+                               pageUrl.match(/project_id=([a-f0-9-]+)/i);
 
-          // METHOD 1: Dynamic Probe & Locked Paginated Query (100% Accurate)
-          try {
-            const url = window.location.href;
-            const candidateEndpoints = [];
+          const workspaceUuid = (projectMatch && projectMatch[1]) ? projectMatch[1] : null;
 
-            if (capturedUrl) {
-              try {
-                const urlObj = new URL(capturedUrl);
-                urlObj.searchParams.delete('page');
-                const isPlaylist = urlObj.pathname.includes('/playlist/');
-                candidateEndpoints.push({
-                  name: 'Captured Live API URL',
-                  getUrl: (page) => {
-                    const u = new URL(urlObj.toString());
-                    u.searchParams.set('page', isPlaylist ? page + 1 : page);
-                    return u.toString();
-                  }
-                });
-              } catch (e) {}
-            }
+          // 5. Build Comprehensive Workspace Candidate Endpoints
+          const candidateEndpoints = [];
+          if (workspaceUuid) {
+            candidateEndpoints.push({ name: 'Project Clips 1-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/project_clips/${workspaceUuid}/?page=${p + 1}` });
+            candidateEndpoints.push({ name: 'Project Clips 0-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/project_clips/${workspaceUuid}/?page=${p}` });
+            candidateEndpoints.push({ name: 'Feed v2 Workspace', getUrl: (p) => `https://studio-api.suno.ai/api/feed/v2?workspace_id=${workspaceUuid}&page=${p}` });
+            candidateEndpoints.push({ name: 'Feed v2 Project', getUrl: (p) => `https://studio-api.suno.ai/api/feed/v2?project_id=${workspaceUuid}&page=${p}` });
+            candidateEndpoints.push({ name: 'Projects Clips Subroute 1', getUrl: (p) => `https://studio-api.suno.ai/api/projects/${workspaceUuid}/clips?page=${p + 1}` });
+            candidateEndpoints.push({ name: 'Projects Clips Subroute 0', getUrl: (p) => `https://studio-api.suno.ai/api/projects/${workspaceUuid}/clips?page=${p}` });
+            candidateEndpoints.push({ name: 'Workspaces Clips 1', getUrl: (p) => `https://studio-api.suno.ai/api/workspaces/${workspaceUuid}/clips?page=${p + 1}` });
+            candidateEndpoints.push({ name: 'Workspaces Clips 0', getUrl: (p) => `https://studio-api.suno.ai/api/workspaces/${workspaceUuid}/clips?page=${p}` });
+            candidateEndpoints.push({ name: 'Playlist 1-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/playlist/${workspaceUuid}/?page=${p + 1}` });
+            candidateEndpoints.push({ name: 'Playlist 0-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/playlist/${workspaceUuid}/?page=${p}` });
+          }
 
-            const projectMatch = url.match(/\/project\/([a-f0-9-]+)/i) || 
-                                 url.match(/\/workspace\/([a-f0-9-]+)/i) || 
-                                 url.match(/\/playlist\/([a-f0-9-]+)/i) ||
-                                 url.match(/wid=([a-f0-9-]+)/i);
-            
-            if (projectMatch && projectMatch[1]) {
-              const uuid = projectMatch[1];
-              candidateEndpoints.push({ name: 'Feed v2 Workspace', getUrl: (p) => `https://studio-api.suno.ai/api/feed/v2?workspace_id=${uuid}&page=${p}` });
-              candidateEndpoints.push({ name: 'Feed v2 Project', getUrl: (p) => `https://studio-api.suno.ai/api/feed/v2?project_id=${uuid}&page=${p}` });
-              candidateEndpoints.push({ name: 'Project Clips 1-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/project_clips/${uuid}/?page=${p + 1}` });
-              candidateEndpoints.push({ name: 'Project Clips 0-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/project_clips/${uuid}/?page=${p}` });
-              candidateEndpoints.push({ name: 'Projects Clips Subroute 1', getUrl: (p) => `https://studio-api.suno.ai/api/projects/${uuid}/clips?page=${p + 1}` });
-              candidateEndpoints.push({ name: 'Projects Clips Subroute 0', getUrl: (p) => `https://studio-api.suno.ai/api/projects/${uuid}/clips?page=${p}` });
-              candidateEndpoints.push({ name: 'Project Clips Subroute 1', getUrl: (p) => `https://studio-api.suno.ai/api/project/${uuid}/clips?page=${p + 1}` });
-              candidateEndpoints.push({ name: 'Project Clips Subroute 0', getUrl: (p) => `https://studio-api.suno.ai/api/project/${uuid}/clips?page=${p}` });
-              candidateEndpoints.push({ name: 'Workspaces 1-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/workspaces/${uuid}/clips?page=${p + 1}` });
-              candidateEndpoints.push({ name: 'Workspace 1-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/workspace/${uuid}/clips?page=${p + 1}` });
-              candidateEndpoints.push({ name: 'Playlist 1-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/playlist/${uuid}/?page=${p + 1}` });
-              candidateEndpoints.push({ name: 'Playlist 0-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/playlist/${uuid}/?page=${p}` });
-              candidateEndpoints.push({ name: 'Feed v2 Fallback', getUrl: (p) => `https://studio-api.suno.ai/api/feed/v2?page=${p}` });
-            } else {
-              candidateEndpoints.push({ name: 'Feed v2 Default', getUrl: (p) => `https://studio-api.suno.ai/api/feed/v2?page=${p}` });
-              candidateEndpoints.push({ name: 'Feed Default', getUrl: (p) => `https://studio-api.suno.ai/api/feed/?page=${p}` });
-            }
-
-            // Probe on page 0 to lock into the winning endpoint
-            let workingEndpoint = null;
-            for (const epObj of candidateEndpoints) {
-              const testUrl = epObj.getUrl(0);
-              try {
-                const res = await fetch(testUrl, {
-                  credentials: 'include',
-                  headers: { ...authHeader }
-                });
-                if (res.ok) {
-                  const data = await res.json();
-                  let list = [];
-                  if (data.playlist_clips && Array.isArray(data.playlist_clips)) {
-                    list = data.playlist_clips.map(p => p.clip || p).filter(Boolean);
-                  } else if (data.clips && Array.isArray(data.clips)) {
-                    list = data.clips;
-                  } else if (Array.isArray(data)) {
-                    list = data.map(item => item.clip || item).filter(Boolean);
-                  } else if (data.project_clips && Array.isArray(data.project_clips)) {
-                    list = data.project_clips.map(p => p.clip || p).filter(Boolean);
-                  }
-
-                  if (list && list.length > 0) {
-                    workingEndpoint = epObj;
-                    if (data.name) wsName = data.name;
-                    else if (data.title) wsName = data.title;
-                    
-                    list.forEach(item => {
-                      if (item && item.id && !collectedMap.has(item.id)) {
-                        collectedMap.set(item.id, {
-                          uuid: item.id,
-                          title: item.title || item.metadata?.prompt?.substring(0, 30) || `Suno_${item.id.substring(0, 8)}`,
-                          tags: item.metadata?.tags || '',
-                          prompt: item.metadata?.prompt || '',
-                          targetUrl: item.audio_url || `https://cdn1.suno.ai/${item.id}.mp3`
-                        });
-                      }
-                    });
-                    break;
-                  }
+          // Also check captured live API URL
+          let capturedUrl = window.lastSunoApiUrl || localStorage.getItem("suno_last_api_url");
+          if (capturedUrl && workspaceUuid && capturedUrl.includes(workspaceUuid)) {
+            try {
+              const urlObj = new URL(capturedUrl);
+              urlObj.searchParams.delete('page');
+              candidateEndpoints.unshift({
+                name: 'Captured Live API URL',
+                getUrl: (page) => {
+                  const u = new URL(urlObj.toString());
+                  u.searchParams.set('page', page);
+                  return u.toString();
                 }
-              } catch (e) {}
-            }
+              });
+            } catch (e) {}
+          }
 
-            // Paginate all remaining pages with the locked endpoint
-            if (workingEndpoint) {
-              for (let page = 1; page <= 100; page++) {
-                const epUrl = workingEndpoint.getUrl(page);
+          // Fallback to general feeds only if no workspace UUID is present
+          if (!workspaceUuid) {
+            candidateEndpoints.push({ name: 'Feed v2 Default', getUrl: (p) => `https://studio-api.suno.ai/api/feed/v2?page=${p}` });
+            candidateEndpoints.push({ name: 'Feed Default', getUrl: (p) => `https://studio-api.suno.ai/api/feed/?page=${p}` });
+          }
+
+          // 6. Deep Paginated Query Engine with Auto-Retry & Multi-Page Harvesting
+          async function paginateEndpoint(epObj) {
+            let consecutiveEmpty = 0;
+            let totalPages = 150;
+
+            for (let page = 0; page <= totalPages; page++) {
+              const epUrl = epObj.getUrl(page);
+              let pageSucceeded = false;
+
+              for (let attempt = 0; attempt < 3; attempt++) {
                 try {
                   const res = await fetch(epUrl, {
                     credentials: 'include',
                     headers: { ...authHeader }
                   });
+
+                  if (res.status === 429) {
+                    await new Promise(r => setTimeout(r, 450));
+                    continue;
+                  }
+
                   if (res.ok) {
                     const data = await res.json();
                     let list = [];
                     if (data.playlist_clips && Array.isArray(data.playlist_clips)) {
                       list = data.playlist_clips.map(p => p.clip || p).filter(Boolean);
+                    } else if (data.project_clips && Array.isArray(data.project_clips)) {
+                      list = data.project_clips.map(p => p.clip || p).filter(Boolean);
                     } else if (data.clips && Array.isArray(data.clips)) {
                       list = data.clips;
                     } else if (Array.isArray(data)) {
                       list = data.map(item => item.clip || item).filter(Boolean);
-                    } else if (data.project_clips && Array.isArray(data.project_clips)) {
-                      list = data.project_clips.map(p => p.clip || p).filter(Boolean);
+                    }
+
+                    if (data.name && (!wsName || wsName === 'My Workspace')) wsName = data.name;
+                    if (data.title && (!wsName || wsName === 'My Workspace')) wsName = data.title;
+                    if (data.num_pages && typeof data.num_pages === 'number') {
+                      totalPages = Math.min(250, data.num_pages + 2);
                     }
 
                     if (list && list.length > 0) {
-                      list.forEach(item => {
-                        if (item && item.id && !collectedMap.has(item.id)) {
-                          collectedMap.set(item.id, {
-                            uuid: item.id,
-                            title: item.title || item.metadata?.prompt?.substring(0, 30) || `Suno_${item.id.substring(0, 8)}`,
-                            tags: item.metadata?.tags || '',
-                            prompt: item.metadata?.prompt || '',
-                            targetUrl: item.audio_url || `https://cdn1.suno.ai/${item.id}.mp3`
-                          });
-                        }
-                      });
-                    } else {
-                      break;
+                      list.forEach(addClip);
+                      pageSucceeded = true;
+                      consecutiveEmpty = 0;
                     }
-                  } else {
                     break;
                   }
                 } catch (err) {
-                  break;
+                  await new Promise(r => setTimeout(r, 300));
+                }
+              }
+
+              if (!pageSucceeded) {
+                consecutiveEmpty++;
+                if (consecutiveEmpty >= 2) break; // Stop only after 2 consecutive empty responses
+              }
+            }
+          }
+
+          for (const ep of candidateEndpoints) {
+            await paginateEndpoint(ep);
+            // If we've reached or exceeded the target count (e.g. 416 songs), we're fully loaded!
+            if (targetSongCount > 0 && collectedMap.size >= targetSongCount) break;
+          }
+
+          // 7. React Fiber Tree Deep Harvester (extract all clips cached in React state)
+          try {
+            const allElements = document.querySelectorAll('*');
+            for (const el of allElements) {
+              for (const key in el) {
+                if (key.startsWith('__reactFiber') || key.startsWith('__reactInternalInstance')) {
+                  let fiber = el[key];
+                  let depth = 0;
+                  while (fiber && depth < 20) {
+                    const memo = fiber.memoizedProps || fiber.memoizedState;
+                    if (memo && typeof memo === 'object') {
+                      const checkAndAdd = (arr) => {
+                        if (Array.isArray(arr)) arr.forEach(addClip);
+                      };
+                      checkAndAdd(memo.clips);
+                      checkAndAdd(memo.playlist_clips);
+                      checkAndAdd(memo.project_clips);
+                      checkAndAdd(memo.items);
+                      checkAndAdd(memo.tracks);
+                    }
+                    fiber = fiber.return;
+                    depth++;
+                  }
                 }
               }
             }
-
-            // If API returned the exact workspace list, return immediately without corrupting with outside player/avatar DOM items!
-            if (workingEndpoint && collectedMap.size > 0) {
-              return { items: Array.from(collectedMap.values()), wsName };
-            }
           } catch (e) {}
 
-          // METHOD 2: Scoped DOM & React Synthetic State Harvesting (Only if API failed)
+          // 8. Scoped DOM Harvester & Smooth Infinite Scroll if songs are still missing
           function harvestDOM() {
             const scope = document.querySelector('[data-testid="playlist-tracks"], [class*="playlist"], [class*="workspace"], main') || document.body;
 
-            // 1. Check direct song links strictly inside playlist / workspace scope
             scope.querySelectorAll('a[href*="/song/"]').forEach(a => {
               if (a.closest('footer, [class*="player" i], [data-testid*="player" i], [class*="avatar" i]')) return;
               const m = a.href.match(/\/song\/([a-f0-9-]+)/i);
@@ -2246,7 +2257,6 @@ document.addEventListener('DOMContentLoaded', () => {
               }
             });
 
-            // 2. Check images strictly inside workspace rows
             scope.querySelectorAll('img[src*="cdn1.suno.ai"], img[src*="image.suno.ai"], img[src*="cdn2.suno.ai"]').forEach(mediaEl => {
               if (mediaEl.closest('footer, [class*="player" i], [data-testid*="player" i], [class*="avatar" i]')) return;
               const src = mediaEl.src || '';
@@ -2269,25 +2279,28 @@ document.addEventListener('DOMContentLoaded', () => {
             });
           }
 
-          // Fallback Multi-Pass Scroll only if API didn't return list
-          const findScrollables = () => Array.from(document.querySelectorAll('*')).filter(el => {
-            const style = window.getComputedStyle(el);
-            return (style.overflowY === 'auto' || style.overflowY === 'scroll') && el.scrollHeight > el.clientHeight;
-          });
+          // If count is still less than targetSongCount, trigger fast multi-pass scroll
+          if (targetSongCount === 0 || collectedMap.size < targetSongCount) {
+            const findScrollables = () => Array.from(document.querySelectorAll('*')).filter(el => {
+              const style = window.getComputedStyle(el);
+              return (style.overflowY === 'auto' || style.overflowY === 'scroll') && el.scrollHeight > el.clientHeight;
+            });
 
-          let scrollTargets = findScrollables();
-          if (scrollTargets.length === 0) scrollTargets = [document.documentElement, document.body];
+            let scrollTargets = findScrollables();
+            if (scrollTargets.length === 0) scrollTargets = [document.documentElement, document.body];
 
-          for (let pass = 0; pass < 30; pass++) {
+            for (let pass = 0; pass < 25; pass++) {
+              harvestDOM();
+              scrollTargets.forEach(el => { el.scrollTop += 1200; });
+              window.scrollBy(0, 1200);
+              await new Promise(r => setTimeout(r, 80));
+              if (targetSongCount > 0 && collectedMap.size >= targetSongCount) break;
+            }
+            
+            window.scrollTo(0, 0);
+            scrollTargets.forEach(el => { el.scrollTop = 0; });
             harvestDOM();
-            scrollTargets.forEach(el => { el.scrollTop += 1200; });
-            window.scrollBy(0, 1200);
-            await new Promise(r => setTimeout(r, 100));
           }
-          
-          window.scrollTo(0, 0);
-          scrollTargets.forEach(el => { el.scrollTop = 0; });
-          harvestDOM();
 
           return { items: Array.from(collectedMap.values()), wsName };
         }
