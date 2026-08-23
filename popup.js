@@ -2047,19 +2047,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
           const addClip = (item) => {
             if (!item) return;
-            const clip = item.clip || item;
-            if (!clip || !clip.id || collectedMap.has(clip.id)) return;
-            const cleanTitle = clip.title || clip.metadata?.prompt?.substring(0, 35) || `Suno_${clip.id.substring(0, 8)}`;
-            const audioStreamUrl = clip.audio_url || `https://cdn1.suno.ai/${clip.id}.mp3`;
-            collectedMap.set(clip.id, {
-              uuid: clip.id,
+            const clip = item.clip || item.song || item.track || item.clipData || item;
+            if (!clip) return;
+            const id = clip.id || clip.clip_id || clip.song_id || clip.uuid;
+            if (!id || typeof id !== 'string' || id.length < 10 || collectedMap.has(id)) return;
+
+            const cleanTitle = clip.title || clip.name || clip.metadata?.prompt?.substring(0, 35) || `Suno_${id.substring(0, 8)}`;
+            const audioStreamUrl = clip.audio_url || clip.targetUrl || clip.stream_url || `https://cdn1.suno.ai/${id}.mp3`;
+
+            collectedMap.set(id, {
+              uuid: id,
               title: cleanTitle,
-              tags: clip.metadata?.tags || '',
-              prompt: clip.metadata?.prompt || '',
+              tags: clip.metadata?.tags || clip.tags || '',
+              prompt: clip.metadata?.prompt || clip.prompt || '',
               audioUrl: audioStreamUrl,
               targetUrl: audioStreamUrl,
-              bpm: clip.metadata?.bpm || null,
-              key: clip.metadata?.key || null,
+              bpm: clip.metadata?.bpm || clip.bpm || null,
+              key: clip.metadata?.key || clip.key || null,
               duration: clip.duration || clip.metadata?.duration || 180,
               status: clip.status || 'complete'
             });
@@ -2122,6 +2126,8 @@ document.addEventListener('DOMContentLoaded', () => {
             candidateEndpoints.push({ name: 'Projects Clips Subroute 0', getUrl: (p) => `https://studio-api.suno.ai/api/projects/${workspaceUuid}/clips?page=${p}` });
             candidateEndpoints.push({ name: 'Workspaces Clips 1', getUrl: (p) => `https://studio-api.suno.ai/api/workspaces/${workspaceUuid}/clips?page=${p + 1}` });
             candidateEndpoints.push({ name: 'Workspaces Clips 0', getUrl: (p) => `https://studio-api.suno.ai/api/workspaces/${workspaceUuid}/clips?page=${p}` });
+            candidateEndpoints.push({ name: 'Clips Workspace Filter', getUrl: (p) => `https://studio-api.suno.ai/api/clips/?workspace_id=${workspaceUuid}&page=${p}` });
+            candidateEndpoints.push({ name: 'Clips Project Filter', getUrl: (p) => `https://studio-api.suno.ai/api/clips/?project_id=${workspaceUuid}&page=${p}` });
             candidateEndpoints.push({ name: 'Playlist 1-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/playlist/${workspaceUuid}/?page=${p + 1}` });
             candidateEndpoints.push({ name: 'Playlist 0-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/playlist/${workspaceUuid}/?page=${p}` });
           }
@@ -2206,7 +2212,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
               if (!pageSucceeded) {
                 consecutiveEmpty++;
-                if (consecutiveEmpty >= 3) break; // Stop only after 3 consecutive empty responses
+                if (consecutiveEmpty >= 3) break;
               }
             }
           }
@@ -2216,7 +2222,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (targetSongCount > 0 && collectedMap.size >= targetSongCount) break;
           }
 
-          // 7. React Fiber Tree Deep Harvester (extract all clips cached in React state)
+          // 7. React Fiber Tree Deep Harvester (extract both single row props and list arrays)
           function harvestReactTree() {
             try {
               const allElements = document.querySelectorAll('*');
@@ -2225,9 +2231,16 @@ document.addEventListener('DOMContentLoaded', () => {
                   if (key.startsWith('__reactFiber') || key.startsWith('__reactInternalInstance')) {
                     let fiber = el[key];
                     let depth = 0;
-                    while (fiber && depth < 20) {
+                    while (fiber && depth < 25) {
                       const memo = fiber.memoizedProps || fiber.memoizedState;
                       if (memo && typeof memo === 'object') {
+                        if (memo.clip) addClip(memo.clip);
+                        if (memo.song) addClip(memo.song);
+                        if (memo.track) addClip(memo.track);
+                        if (memo.item) addClip(memo.item);
+                        if (memo.clipData) addClip(memo.clipData);
+                        if (memo.data && typeof memo.data === 'object') addClip(memo.data);
+
                         const checkAndAdd = (arr) => {
                           if (Array.isArray(arr)) arr.forEach(addClip);
                         };
@@ -2236,6 +2249,8 @@ document.addEventListener('DOMContentLoaded', () => {
                         checkAndAdd(memo.project_clips);
                         checkAndAdd(memo.items);
                         checkAndAdd(memo.tracks);
+                        checkAndAdd(memo.songs);
+                        checkAndAdd(memo.data);
                       }
                       fiber = fiber.return;
                       depth++;
@@ -2247,10 +2262,11 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           harvestReactTree();
 
-          // 8. Scoped DOM Harvester & Smooth Infinite Scroll if songs are still missing
+          // 8. Scoped DOM Harvester & Smooth Infinite Scroll
           function harvestDOM() {
             const scope = document.querySelector('[data-testid="playlist-tracks"], [class*="playlist"], [class*="workspace"], main') || document.body;
 
+            // Direct link scanner
             scope.querySelectorAll('a[href*="/song/"]').forEach(a => {
               if (a.closest('footer, [class*="player" i], [data-testid*="player" i], [class*="avatar" i]')) return;
               const m = a.href.match(/\/song\/([a-f0-9-]+)/i);
@@ -2270,6 +2286,7 @@ document.addEventListener('DOMContentLoaded', () => {
               }
             });
 
+            // Image scanner
             scope.querySelectorAll('img[src*="cdn1.suno.ai"], img[src*="image.suno.ai"], img[src*="cdn2.suno.ai"]').forEach(mediaEl => {
               if (mediaEl.closest('footer, [class*="player" i], [data-testid*="player" i], [class*="avatar" i]')) return;
               const src = mediaEl.src || '';
@@ -2288,6 +2305,18 @@ document.addEventListener('DOMContentLoaded', () => {
                     audio_url: `https://cdn1.suno.ai/${m[1]}.mp3`
                   });
                 }
+              }
+            });
+
+            // Data attribute scanner
+            scope.querySelectorAll('[data-clip-id], [data-song-id], [data-id]').forEach(el => {
+              const cid = el.getAttribute('data-clip-id') || el.getAttribute('data-song-id') || el.getAttribute('data-id');
+              if (cid && cid.length >= 30 && !collectedMap.has(cid)) {
+                addClip({
+                  id: cid,
+                  title: el.textContent?.trim()?.substring(0, 35) || `Suno_${cid.substring(0, 8)}`,
+                  audio_url: `https://cdn1.suno.ai/${cid}.mp3`
+                });
               }
             });
           }
