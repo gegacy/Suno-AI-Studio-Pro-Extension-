@@ -634,11 +634,21 @@ document.addEventListener('DOMContentLoaded', () => {
     if (visibleTracks.length === 0) {
       let emptyMsg = 'No Suno tracks found. Open your workspace and click ⚡ Rescan All!';
       if (detectedTracks.length > 0) {
-        if (currentFilter === 'new') emptyMsg = '🎉 All tracks in this workspace are already saved! Click "All" to re-download.';
-        else if (currentFilter === 'downloaded') emptyMsg = 'No saved tracks yet. Download some tracks to see them here.';
-        else if (searchTerm) emptyMsg = 'No tracks matching search filter.';
+        if (currentFilter === 'new') {
+          emptyMsg = '🎉 All tracks in this workspace are already saved! Switch to "All" if you wish to re-download.';
+        } else if (currentFilter === 'favorites') {
+          emptyMsg = '⭐ No favorite tracks yet. Click the ☆ star on any track to add it to Favorites!';
+        } else if (currentFilter === 'downloaded') {
+          emptyMsg = '📁 No saved tracks yet. Download some tracks to see them here.';
+        } else if (searchTerm) {
+          emptyMsg = `🔍 No tracks matching "${searchTerm}".`;
+        } else if (bpmFilterSelect && bpmFilterSelect.value !== 'all') {
+          emptyMsg = '🎵 No tracks matching the selected Tempo filter.';
+        } else if (keyFilterSelect && keyFilterSelect.value !== 'all') {
+          emptyMsg = '🎵 No tracks matching the selected Musical Key filter.';
+        }
       }
-      trackList.innerHTML = `<div class="empty-state">${emptyMsg}</div>`;
+      trackList.innerHTML = `<div class="empty-state" style="padding: 24px 16px; text-align: center; color: #a4b0be; font-size: 11.5px; line-height: 1.5;">${emptyMsg}</div>`;
       updateCounts();
       return;
     }
@@ -744,6 +754,65 @@ document.addEventListener('DOMContentLoaded', () => {
 
     updateCounts();
     renderDistroSongPicker();
+  }
+
+  // Filter Tabs Event Listeners
+  const filterTabs = [
+    { btn: tabAll, filter: 'all' },
+    { btn: tabNew, filter: 'new' },
+    { btn: tabFavorites, filter: 'favorites' },
+    { btn: tabDownloaded, filter: 'downloaded' }
+  ];
+
+  filterTabs.forEach(({ btn, filter }) => {
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+      filterTabs.forEach(t => t.btn && t.btn.classList.remove('active'));
+      btn.classList.add('active');
+      currentFilter = filter;
+
+      const visible = getFilteredTracks();
+      if (currentFilter === 'new') {
+        visible.forEach(t => (t.selected = true));
+      } else if (currentFilter === 'all') {
+        visible.forEach(t => (t.selected = !t.isDownloaded));
+      } else if (currentFilter === 'favorites') {
+        visible.forEach(t => (t.selected = true));
+      } else if (currentFilter === 'downloaded') {
+        visible.forEach(t => (t.selected = true));
+      }
+
+      renderTrackList();
+    });
+  });
+
+  // Select All Checkbox Listener
+  if (selectAllCb) {
+    selectAllCb.addEventListener('change', () => {
+      const visible = getFilteredTracks();
+      visible.forEach(t => (t.selected = selectAllCb.checked));
+      renderTrackList();
+    });
+  }
+
+  // Search and Filter Listeners
+  if (searchInput) {
+    searchInput.addEventListener('input', (e) => {
+      searchTerm = e.target.value.trim();
+      renderTrackList();
+    });
+  }
+
+  if (bpmFilterSelect) {
+    bpmFilterSelect.addEventListener('change', () => {
+      renderTrackList();
+    });
+  }
+
+  if (keyFilterSelect) {
+    keyFilterSelect.addEventListener('change', () => {
+      renderTrackList();
+    });
   }
 
   function updateFolderMatchStatus() {
