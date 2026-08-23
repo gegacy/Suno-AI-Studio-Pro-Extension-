@@ -564,8 +564,17 @@ document.addEventListener('DOMContentLoaded', () => {
       selectAllCb.checked = total > 0 && selected === total;
       selectAllCb.indeterminate = selected > 0 && selected < total;
     }
+
+    const selectedList = visibleTracks.filter(t => t.selected);
+    const allSelectedDownloaded = selected > 0 && selectedList.every(t => t.isDownloaded || downloadedUuidSet.has(t.uuid));
+
     if (dlSelectedBtn) {
       dlSelectedBtn.disabled = selected === 0;
+      if (allSelectedDownloaded) {
+        dlSelectedBtn.innerHTML = `⚡ Re-Download <span id="btn-count">${selected}</span> Saved Track(s) (WAV)`;
+      } else {
+        dlSelectedBtn.innerHTML = `⚡ 1-Click Download <span id="btn-count">${selected}</span> Selected Track(s) (WAV)`;
+      }
     }
   }
 
@@ -667,7 +676,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <button class="action-icon-btn fav-btn ${favoriteUuidSet.has(track.uuid) ? 'active' : ''}" title="${favoriteUuidSet.has(track.uuid) ? 'Remove Favorite' : 'Mark as ⭐ 5-Star Favorite Take'}" data-index="${index}">${favoriteUuidSet.has(track.uuid) ? '⭐' : '☆'}</button>
           <button class="action-icon-btn ab-compare-btn" title="A/B Compare with Sister Take" data-index="${index}">⚡</button>
           <button class="action-icon-btn preview-btn" title="Play Preview" data-index="${index}">${isPlaying ? '⏸️' : '▶️'}</button>
-          <button class="action-icon-btn single-dl-btn" title="Quick Download WAV" data-index="${index}">📥</button>
+          <button class="action-icon-btn single-dl-btn" title="${track.isDownloaded ? 'Already Saved in Library - Click to Re-Download' : 'Quick Download WAV'}" data-index="${index}">${track.isDownloaded ? '✅' : '📥'}</button>
           <button class="action-icon-btn delete-track-btn" title="Remove track from list" data-index="${index}">🗑️</button>
         </div>
       `;
@@ -2567,6 +2576,14 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function downloadSingleTrack(track, index) {
+    if (track.isDownloaded || (track.uuid && downloadedUuidSet.has(track.uuid))) {
+      const confirmSingle = confirm(`⚠️ Notice: "${track.title || 'This track'}" is ALREADY SAVED in your library!\n\nDo you want to re-download this track again?`);
+      if (!confirmSingle) {
+        setStatus(`Cancelled: "${track.title || 'Track'}" was already downloaded.`, 'info');
+        return;
+      }
+    }
+
     const targetSampleRate = parseInt(sampleRateSelect ? sampleRateSelect.value : '48000') || 48000;
     const filepath = getFormattedFilename(track.title, track.uuid, index, 'wav');
 
@@ -2634,10 +2651,28 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function handleBatchDownload() {
-    const selectedTracks = detectedTracks.filter(t => t.selected);
+    let selectedTracks = detectedTracks.filter(t => t.selected);
     if (selectedTracks.length === 0) {
       setStatus('No tracks selected to download', 'error');
       return;
+    }
+
+    const alreadySaved = selectedTracks.filter(t => t.isDownloaded || downloadedUuidSet.has(t.uuid));
+    const newTracks = selectedTracks.filter(t => !t.isDownloaded && !downloadedUuidSet.has(t.uuid));
+
+    if (alreadySaved.length === selectedTracks.length) {
+      // 100% of selected tracks are already downloaded
+      const confirmAll = confirm(`⚠️ All ${selectedTracks.length} selected tracks are ALREADY DOWNLOADED in your library!\n\nDo you want to re-download all ${selectedTracks.length} tracks again?`);
+      if (!confirmAll) {
+        setStatus(`Cancelled: All ${selectedTracks.length} tracks are already downloaded.`, 'info');
+        return;
+      }
+    } else if (alreadySaved.length > 0 && newTracks.length > 0) {
+      // Mix of new and already saved tracks
+      const downloadOnlyNew = confirm(`💡 You have ${newTracks.length} NEW tracks and ${alreadySaved.length} ALREADY SAVED tracks selected.\n\nClick [OK] to download ONLY the ${newTracks.length} NEW tracks (Recommended).\nClick [Cancel] to re-download all ${selectedTracks.length} tracks.`);
+      if (downloadOnlyNew) {
+        selectedTracks = newTracks;
+      }
     }
 
     const targetSampleRate = parseInt(sampleRateSelect ? sampleRateSelect.value : '48000') || 48000;
