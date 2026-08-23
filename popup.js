@@ -2085,18 +2085,105 @@ document.addEventListener('DOMContentLoaded', () => {
 
           const workspaceUuid = (projectMatch && projectMatch[1]) ? projectMatch[1] : null;
 
-          // 3. Ingest live captured clips strictly belonging to this workspace or session
-          try {
-            const capturedClips = window.__SUNO_CAPTURED_CLIPS__ || JSON.parse(localStorage.getItem("suno_captured_clips_store") || "{}");
-            for (const id in capturedClips) {
-              const c = capturedClips[id];
-              if (c) {
-                if (!workspaceUuid || !c.workspace_id || c.workspace_id === workspaceUuid || c.project_id === workspaceUuid) {
-                  addClip(c);
+          // 3. Harvest visible DOM & React components first so top songs on screen match 100%
+          function harvestDOM() {
+            const scope = document.querySelector('[data-testid="playlist-tracks"], [class*="playlist"], [class*="workspace"], main') || document.body;
+
+            // Direct link scanner
+            scope.querySelectorAll('a[href*="/song/"]').forEach(a => {
+              if (a.closest('footer, [class*="player" i], [data-testid*="player" i], [class*="avatar" i]')) return;
+              const m = a.href.match(/\/song\/([a-f0-9-]+)/i);
+              if (m && m[1] && !collectedMap.has(m[1])) {
+                let title = '';
+                const row = a.closest('[data-testid="song-row"], [class*="SongRow"], [class*="song-card"], div[role="row"]');
+                if (row) {
+                  const tEl = row.querySelector('[class*="title"], [class*="Title"], h3, h4, span[font-weight="bold"]');
+                  if (tEl) title = tEl.textContent.trim();
+                }
+                if (!title) title = a.textContent.trim();
+                addClip({
+                  id: m[1],
+                  title: title || `Suno_${m[1].substring(0, 8)}`,
+                  audio_url: `https://cdn1.suno.ai/${m[1]}.mp3`
+                });
+              }
+            });
+
+            // Image scanner
+            scope.querySelectorAll('img[src*="cdn1.suno.ai"], img[src*="image.suno.ai"], img[src*="cdn2.suno.ai"]').forEach(mediaEl => {
+              if (mediaEl.closest('footer, [class*="player" i], [data-testid*="player" i], [class*="avatar" i]')) return;
+              const src = mediaEl.src || '';
+              const m = src.match(/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})/i);
+              if (m && m[1] && !collectedMap.has(m[1])) {
+                let title = '';
+                const row = mediaEl.closest('[data-testid="song-row"], [class*="SongRow"], [class*="song-card"], div[role="row"], div[class*="item"]');
+                if (row) {
+                  const tEl = row.querySelector('[class*="title"], [class*="Title"], h3, h4, span');
+                  if (tEl) title = tEl.textContent.trim();
+                }
+                if (title && !title.toLowerCase().includes('avatar') && !title.toLowerCase().includes('logo')) {
+                  addClip({
+                    id: m[1],
+                    title: title || `Suno_${m[1].substring(0, 8)}`,
+                    audio_url: `https://cdn1.suno.ai/${m[1]}.mp3`
+                  });
                 }
               }
-            }
-          } catch (e) {}
+            });
+
+            // Data attribute scanner
+            scope.querySelectorAll('[data-clip-id], [data-song-id], [data-id]').forEach(el => {
+              const cid = el.getAttribute('data-clip-id') || el.getAttribute('data-song-id') || el.getAttribute('data-id');
+              if (cid && cid.length >= 30 && !collectedMap.has(cid)) {
+                addClip({
+                  id: cid,
+                  title: el.textContent?.trim()?.substring(0, 35) || `Suno_${cid.substring(0, 8)}`,
+                  audio_url: `https://cdn1.suno.ai/${cid}.mp3`
+                });
+              }
+            });
+          }
+
+          function harvestReactTree() {
+            try {
+              const allElements = document.querySelectorAll('*');
+              for (const el of allElements) {
+                for (const key in el) {
+                  if (key.startsWith('__reactFiber') || key.startsWith('__reactInternalInstance')) {
+                    let fiber = el[key];
+                    let depth = 0;
+                    while (fiber && depth < 25) {
+                      const memo = fiber.memoizedProps || fiber.memoizedState;
+                      if (memo && typeof memo === 'object') {
+                        if (memo.clip) addClip(memo.clip);
+                        if (memo.song) addClip(memo.song);
+                        if (memo.track) addClip(memo.track);
+                        if (memo.item) addClip(memo.item);
+                        if (memo.clipData) addClip(memo.clipData);
+                        if (memo.data && typeof memo.data === 'object') addClip(memo.data);
+
+                        const checkAndAdd = (arr) => {
+                          if (Array.isArray(arr)) arr.forEach(addClip);
+                        };
+                        checkAndAdd(memo.clips);
+                        checkAndAdd(memo.playlist_clips);
+                        checkAndAdd(memo.project_clips);
+                        checkAndAdd(memo.items);
+                        checkAndAdd(memo.tracks);
+                        checkAndAdd(memo.songs);
+                        checkAndAdd(memo.data);
+                      }
+                      fiber = fiber.return;
+                      depth++;
+                    }
+                  }
+                }
+              }
+            } catch (e) {}
+          }
+
+          harvestDOM();
+          harvestReactTree();
 
           // 4. Extract Clerk auth token from MAIN world
           let authHeader = {};
@@ -2210,105 +2297,6 @@ document.addEventListener('DOMContentLoaded', () => {
           for (const ep of candidateEndpoints) {
             await paginateEndpoint(ep);
             if (targetSongCount > 0 && collectedMap.size >= targetSongCount) break;
-          }
-
-          // 7. React Fiber Tree Deep Harvester (extract both single row props and list arrays)
-          function harvestReactTree() {
-            try {
-              const allElements = document.querySelectorAll('*');
-              for (const el of allElements) {
-                for (const key in el) {
-                  if (key.startsWith('__reactFiber') || key.startsWith('__reactInternalInstance')) {
-                    let fiber = el[key];
-                    let depth = 0;
-                    while (fiber && depth < 25) {
-                      const memo = fiber.memoizedProps || fiber.memoizedState;
-                      if (memo && typeof memo === 'object') {
-                        if (memo.clip) addClip(memo.clip);
-                        if (memo.song) addClip(memo.song);
-                        if (memo.track) addClip(memo.track);
-                        if (memo.item) addClip(memo.item);
-                        if (memo.clipData) addClip(memo.clipData);
-                        if (memo.data && typeof memo.data === 'object') addClip(memo.data);
-
-                        const checkAndAdd = (arr) => {
-                          if (Array.isArray(arr)) arr.forEach(addClip);
-                        };
-                        checkAndAdd(memo.clips);
-                        checkAndAdd(memo.playlist_clips);
-                        checkAndAdd(memo.project_clips);
-                        checkAndAdd(memo.items);
-                        checkAndAdd(memo.tracks);
-                        checkAndAdd(memo.songs);
-                        checkAndAdd(memo.data);
-                      }
-                      fiber = fiber.return;
-                      depth++;
-                    }
-                  }
-                }
-              }
-            } catch (e) {}
-          }
-          harvestReactTree();
-
-          // 8. Scoped DOM Harvester & Smooth Infinite Scroll
-          function harvestDOM() {
-            const scope = document.querySelector('[data-testid="playlist-tracks"], [class*="playlist"], [class*="workspace"], main') || document.body;
-
-            // Direct link scanner
-            scope.querySelectorAll('a[href*="/song/"]').forEach(a => {
-              if (a.closest('footer, [class*="player" i], [data-testid*="player" i], [class*="avatar" i]')) return;
-              const m = a.href.match(/\/song\/([a-f0-9-]+)/i);
-              if (m && m[1] && !collectedMap.has(m[1])) {
-                let title = '';
-                const row = a.closest('[data-testid="song-row"], [class*="SongRow"], [class*="song-card"], div[role="row"]');
-                if (row) {
-                  const tEl = row.querySelector('[class*="title"], [class*="Title"], h3, h4, span[font-weight="bold"]');
-                  if (tEl) title = tEl.textContent.trim();
-                }
-                if (!title) title = a.textContent.trim();
-                addClip({
-                  id: m[1],
-                  title: title || `Suno_${m[1].substring(0, 8)}`,
-                  audio_url: `https://cdn1.suno.ai/${m[1]}.mp3`
-                });
-              }
-            });
-
-            // Image scanner
-            scope.querySelectorAll('img[src*="cdn1.suno.ai"], img[src*="image.suno.ai"], img[src*="cdn2.suno.ai"]').forEach(mediaEl => {
-              if (mediaEl.closest('footer, [class*="player" i], [data-testid*="player" i], [class*="avatar" i]')) return;
-              const src = mediaEl.src || '';
-              const m = src.match(/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})/i);
-              if (m && m[1] && !collectedMap.has(m[1])) {
-                let title = '';
-                const row = mediaEl.closest('[data-testid="song-row"], [class*="SongRow"], [class*="song-card"], div[role="row"], div[class*="item"]');
-                if (row) {
-                  const tEl = row.querySelector('[class*="title"], [class*="Title"], h3, h4, span');
-                  if (tEl) title = tEl.textContent.trim();
-                }
-                if (title && !title.toLowerCase().includes('avatar') && !title.toLowerCase().includes('logo')) {
-                  addClip({
-                    id: m[1],
-                    title: title || `Suno_${m[1].substring(0, 8)}`,
-                    audio_url: `https://cdn1.suno.ai/${m[1]}.mp3`
-                  });
-                }
-              }
-            });
-
-            // Data attribute scanner
-            scope.querySelectorAll('[data-clip-id], [data-song-id], [data-id]').forEach(el => {
-              const cid = el.getAttribute('data-clip-id') || el.getAttribute('data-song-id') || el.getAttribute('data-id');
-              if (cid && cid.length >= 30 && !collectedMap.has(cid)) {
-                addClip({
-                  id: cid,
-                  title: el.textContent?.trim()?.substring(0, 35) || `Suno_${cid.substring(0, 8)}`,
-                  audio_url: `https://cdn1.suno.ai/${cid}.mp3`
-                });
-              }
-            });
           }
 
           // 9. Continuous Unstoppable Deep Scroll: Runs continuously as long as songs keep popping up!
