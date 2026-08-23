@@ -4034,6 +4034,41 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
+  // 🔄 Automatic Cleanup & State Flush on Extension Close
+  const handleExtensionClose = () => {
+    try {
+      saveTrackCache();
+      chrome.storage.local.set({
+        suno_last_active_workspace: currentWorkspaceName,
+        suno_last_close_timestamp: Date.now()
+      });
+    } catch(e) {}
+  };
+
+  window.addEventListener('beforeunload', handleExtensionClose);
+  window.addEventListener('pagehide', handleExtensionClose);
+  window.addEventListener('unload', handleExtensionClose);
+
+  // 🔄 Auto-Reload when navigating between workspaces or switching tabs in Suno
+  try {
+    let lastNavigatedUrl = '';
+    chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+      if (tab && tab.url && tab.url.includes('suno.com') && changeInfo.url && changeInfo.url !== lastNavigatedUrl) {
+        lastNavigatedUrl = changeInfo.url;
+        runSmartScan();
+      }
+    });
+
+    chrome.tabs.onActivated.addListener(async (activeInfo) => {
+      try {
+        const activeTab = await chrome.tabs.get(activeInfo.tabId);
+        if (activeTab && activeTab.url && activeTab.url.includes('suno.com')) {
+          runSmartScan();
+        }
+      } catch(e) {}
+    });
+  } catch(e) {}
+
   // Initialize
   loadSettings().then(() => {
     if (bypassCoverUploadCb && scrambleStrengthSelect) {
