@@ -1845,15 +1845,32 @@ document.addEventListener('DOMContentLoaded', () => {
       if (openBtn) {
         openBtn.addEventListener('click', async (e) => {
           e.stopPropagation();
-          setStatus(`🔄 Opening workspace "${ws.name}"...`, 'info');
+          setStatus(`🔄 Switching to workspace "${ws.name}"...`, 'info');
           currentWorkspaceName = ws.name;
           if (workspaceNameDisplay) workspaceNameDisplay.textContent = `📁 ${ws.name}`;
+          if (distroAlbumTitle) distroAlbumTitle.value = ws.name;
+          autoSave('suno_distro_album', ws.name);
 
           const tab = await getTargetSunoTab();
           if (tab && tab.id) {
             const targetUrl = ws.id ? `https://suno.com/workspace/${ws.id}` : `https://suno.com/create`;
             chrome.tabs.update(tab.id, { url: targetUrl }, () => {
-              setTimeout(runSmartScan, 1200);
+              let fired = false;
+              const listener = (tabId, info) => {
+                if (tabId === tab.id && info.status === 'complete' && !fired) {
+                  fired = true;
+                  chrome.tabs.onUpdated.removeListener(listener);
+                  setTimeout(runSmartScan, 800);
+                }
+              };
+              chrome.tabs.onUpdated.addListener(listener);
+              setTimeout(() => {
+                if (!fired) {
+                  fired = true;
+                  chrome.tabs.onUpdated.removeListener(listener);
+                  runSmartScan();
+                }
+              }, 1800);
             });
           }
         });
@@ -2197,11 +2214,17 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         const newCount = detectedTracks.filter(t => !t.isDownloaded).length;
+        const savedCount = detectedTracks.filter(t => t.isDownloaded).length;
         if (scanStatus) {
           scanStatus.textContent = `⚡ Ready! ${items.length} total tracks (${newCount} new ready for download)`;
         }
+        if (distroAlbumTitle && (!distroAlbumTitle.value || distroAlbumTitle.value === 'Studio Masterpiece Vol 1')) {
+          distroAlbumTitle.value = currentWorkspaceName;
+        }
+        updateWorkspaceStats(currentWorkspaceName, items.length, savedCount);
         saveTrackCache();
         enrichTrackMetadata(detectedTracks);
+        renderWorkspacesHub();
       } else {
         if (detectedTracks.length === 0) {
           if (scanStatus) scanStatus.textContent = 'No tracks found. Make sure Suno.com is open!';
