@@ -96,6 +96,20 @@ document.addEventListener('DOMContentLoaded', () => {
   const countTabFavorites = document.getElementById('count-tab-favorites');
   const countTabDownloaded = document.getElementById('count-tab-downloaded');
 
+  // ⚠️ Redownload Alert Modal Elements
+  const redownloadModal = document.getElementById('redownload-modal');
+  const modalTitle = document.getElementById('modal-title');
+  const modalCloseBtn = document.getElementById('modal-close-btn');
+  const modalMsg = document.getElementById('modal-msg');
+  const modalStats = document.getElementById('modal-stats');
+  const modalStatNew = document.getElementById('modal-stat-new');
+  const modalStatSaved = document.getElementById('modal-stat-saved');
+  const modalOnlyNewBtn = document.getElementById('modal-only-new-btn');
+  const modalNewCountBtn = document.getElementById('modal-new-count-btn');
+  const modalConfirmAllBtn = document.getElementById('modal-confirm-all-btn');
+  const modalAllCountBtn = document.getElementById('modal-all-count-btn');
+  const modalCancelBtn = document.getElementById('modal-cancel-btn');
+
   // Mini-Player elements
   const miniPlayer = document.getElementById('mini-player');
   const previewAudio = document.getElementById('preview-audio');
@@ -2644,10 +2658,81 @@ document.addEventListener('DOMContentLoaded', () => {
     setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
   }
 
+  function showRedownloadAlert({ title, message, newCount = 0, savedCount = 0, totalCount = 0, isSingle = false }) {
+    return new Promise((resolve) => {
+      if (!redownloadModal) {
+        resolve('all');
+        return;
+      }
+
+      if (modalTitle) modalTitle.textContent = title || 'Re-Download Alert';
+      if (modalMsg) modalMsg.textContent = message || 'Notice: Selected tracks are already saved in your library.';
+
+      if (isSingle) {
+        if (modalStats) modalStats.style.display = 'none';
+        if (modalOnlyNewBtn) modalOnlyNewBtn.style.display = 'none';
+        if (modalConfirmAllBtn) modalConfirmAllBtn.innerHTML = '🔄 Yes, Re-Download Track';
+      } else {
+        if (modalStats) {
+          modalStats.style.display = (newCount > 0 && savedCount > 0) ? 'flex' : 'none';
+          if (modalStatNew) modalStatNew.textContent = newCount;
+          if (modalStatSaved) modalStatSaved.textContent = savedCount;
+        }
+        if (modalOnlyNewBtn) {
+          modalOnlyNewBtn.style.display = (newCount > 0 && savedCount > 0) ? 'block' : 'none';
+          if (modalNewCountBtn) modalNewCountBtn.textContent = newCount;
+        }
+        if (modalConfirmAllBtn) {
+          if (modalAllCountBtn) modalAllCountBtn.textContent = totalCount;
+          modalConfirmAllBtn.innerHTML = `🔄 Yes, Re-Download All (${totalCount})`;
+        }
+      }
+
+      redownloadModal.style.display = 'flex';
+
+      const cleanup = () => {
+        redownloadModal.style.display = 'none';
+        if (modalCloseBtn) modalCloseBtn.onclick = null;
+        if (modalCancelBtn) modalCancelBtn.onclick = null;
+        if (modalConfirmAllBtn) modalConfirmAllBtn.onclick = null;
+        if (modalOnlyNewBtn) modalOnlyNewBtn.onclick = null;
+      };
+
+      if (modalCloseBtn) {
+        modalCloseBtn.onclick = () => {
+          cleanup();
+          resolve('cancel');
+        };
+      }
+      if (modalCancelBtn) {
+        modalCancelBtn.onclick = () => {
+          cleanup();
+          resolve('cancel');
+        };
+      }
+      if (modalConfirmAllBtn) {
+        modalConfirmAllBtn.onclick = () => {
+          cleanup();
+          resolve('all');
+        };
+      }
+      if (modalOnlyNewBtn) {
+        modalOnlyNewBtn.onclick = () => {
+          cleanup();
+          resolve('only_new');
+        };
+      }
+    });
+  }
+
   async function downloadSingleTrack(track, index) {
     if (track.isDownloaded || (track.uuid && downloadedUuidSet.has(track.uuid))) {
-      const confirmSingle = confirm(`⚠️ Notice: "${track.title || 'This track'}" is ALREADY SAVED in your library!\n\nDo you want to re-download this track again?`);
-      if (!confirmSingle) {
+      const decision = await showRedownloadAlert({
+        title: '⚠️ Track Already Saved',
+        message: `"${track.title || 'This track'}" is ALREADY SAVED in your Suno_Studio/${currentWorkspaceName}/ library.\n\nDo you want to re-download and overwrite this WAV file?`,
+        isSingle: true
+      });
+      if (decision === 'cancel') {
         setStatus(`Cancelled: "${track.title || 'Track'}" was already downloaded.`, 'info');
         return;
       }
@@ -2731,15 +2816,32 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (alreadySaved.length === selectedTracks.length) {
       // 100% of selected tracks are already downloaded
-      const confirmAll = confirm(`⚠️ All ${selectedTracks.length} selected tracks are ALREADY DOWNLOADED in your library!\n\nDo you want to re-download all ${selectedTracks.length} tracks again?`);
-      if (!confirmAll) {
+      const decision = await showRedownloadAlert({
+        title: '⚠️ All Tracks Already Saved',
+        message: `All ${selectedTracks.length} selected tracks are ALREADY DOWNLOADED in your Suno_Studio/${currentWorkspaceName}/ library!\n\nDo you want to re-download all ${selectedTracks.length} tracks again?`,
+        totalCount: selectedTracks.length,
+        savedCount: alreadySaved.length,
+        newCount: 0,
+        isSingle: false
+      });
+      if (decision === 'cancel') {
         setStatus(`Cancelled: All ${selectedTracks.length} tracks are already downloaded.`, 'info');
         return;
       }
     } else if (alreadySaved.length > 0 && newTracks.length > 0) {
       // Mix of new and already saved tracks
-      const downloadOnlyNew = confirm(`💡 You have ${newTracks.length} NEW tracks and ${alreadySaved.length} ALREADY SAVED tracks selected.\n\nClick [OK] to download ONLY the ${newTracks.length} NEW tracks (Recommended).\nClick [Cancel] to re-download all ${selectedTracks.length} tracks.`);
-      if (downloadOnlyNew) {
+      const decision = await showRedownloadAlert({
+        title: '💡 Duplicate & New Tracks Detected',
+        message: `You have selected ${newTracks.length} NEW tracks and ${alreadySaved.length} ALREADY SAVED tracks.\n\nHow would you like to proceed?`,
+        totalCount: selectedTracks.length,
+        savedCount: alreadySaved.length,
+        newCount: newTracks.length,
+        isSingle: false
+      });
+      if (decision === 'cancel') {
+        setStatus('Download queue cancelled.', 'info');
+        return;
+      } else if (decision === 'only_new') {
         selectedTracks = newTracks;
       }
     }
