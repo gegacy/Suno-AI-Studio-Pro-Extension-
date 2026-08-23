@@ -2152,7 +2152,7 @@ document.addEventListener('DOMContentLoaded', () => {
           // 6. Deep Paginated Query Engine with Auto-Retry & Multi-Page Harvesting
           async function paginateEndpoint(epObj) {
             let consecutiveEmpty = 0;
-            let totalPages = 150;
+            let totalPages = 300;
 
             for (let page = 0; page <= totalPages; page++) {
               const epUrl = epObj.getUrl(page);
@@ -2186,7 +2186,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (data.name && (!wsName || wsName === 'My Workspace')) wsName = data.name;
                     if (data.title && (!wsName || wsName === 'My Workspace')) wsName = data.title;
                     if (data.num_pages && typeof data.num_pages === 'number') {
-                      totalPages = Math.min(250, data.num_pages + 2);
+                      totalPages = Math.min(300, data.num_pages + 2);
+                    }
+                    if (data.total_clips && typeof data.total_clips === 'number' && data.total_clips > targetSongCount) {
+                      targetSongCount = data.total_clips;
                     }
 
                     if (list && list.length > 0) {
@@ -2203,44 +2206,46 @@ document.addEventListener('DOMContentLoaded', () => {
 
               if (!pageSucceeded) {
                 consecutiveEmpty++;
-                if (consecutiveEmpty >= 2) break; // Stop only after 2 consecutive empty responses
+                if (consecutiveEmpty >= 3) break; // Stop only after 3 consecutive empty responses
               }
             }
           }
 
           for (const ep of candidateEndpoints) {
             await paginateEndpoint(ep);
-            // If we've reached or exceeded the target count (e.g. 416 songs), we're fully loaded!
             if (targetSongCount > 0 && collectedMap.size >= targetSongCount) break;
           }
 
           // 7. React Fiber Tree Deep Harvester (extract all clips cached in React state)
-          try {
-            const allElements = document.querySelectorAll('*');
-            for (const el of allElements) {
-              for (const key in el) {
-                if (key.startsWith('__reactFiber') || key.startsWith('__reactInternalInstance')) {
-                  let fiber = el[key];
-                  let depth = 0;
-                  while (fiber && depth < 20) {
-                    const memo = fiber.memoizedProps || fiber.memoizedState;
-                    if (memo && typeof memo === 'object') {
-                      const checkAndAdd = (arr) => {
-                        if (Array.isArray(arr)) arr.forEach(addClip);
-                      };
-                      checkAndAdd(memo.clips);
-                      checkAndAdd(memo.playlist_clips);
-                      checkAndAdd(memo.project_clips);
-                      checkAndAdd(memo.items);
-                      checkAndAdd(memo.tracks);
+          function harvestReactTree() {
+            try {
+              const allElements = document.querySelectorAll('*');
+              for (const el of allElements) {
+                for (const key in el) {
+                  if (key.startsWith('__reactFiber') || key.startsWith('__reactInternalInstance')) {
+                    let fiber = el[key];
+                    let depth = 0;
+                    while (fiber && depth < 20) {
+                      const memo = fiber.memoizedProps || fiber.memoizedState;
+                      if (memo && typeof memo === 'object') {
+                        const checkAndAdd = (arr) => {
+                          if (Array.isArray(arr)) arr.forEach(addClip);
+                        };
+                        checkAndAdd(memo.clips);
+                        checkAndAdd(memo.playlist_clips);
+                        checkAndAdd(memo.project_clips);
+                        checkAndAdd(memo.items);
+                        checkAndAdd(memo.tracks);
+                      }
+                      fiber = fiber.return;
+                      depth++;
                     }
-                    fiber = fiber.return;
-                    depth++;
                   }
                 }
               }
-            }
-          } catch (e) {}
+            } catch (e) {}
+          }
+          harvestReactTree();
 
           // 8. Scoped DOM Harvester & Smooth Infinite Scroll if songs are still missing
           function harvestDOM() {
@@ -2257,10 +2262,10 @@ document.addEventListener('DOMContentLoaded', () => {
                   if (tEl) title = tEl.textContent.trim();
                 }
                 if (!title) title = a.textContent.trim();
-                collectedMap.set(m[1], {
-                  uuid: m[1],
+                addClip({
+                  id: m[1],
                   title: title || `Suno_${m[1].substring(0, 8)}`,
-                  targetUrl: `https://cdn1.suno.ai/${m[1]}.mp3`
+                  audio_url: `https://cdn1.suno.ai/${m[1]}.mp3`
                 });
               }
             });
@@ -2277,17 +2282,17 @@ document.addEventListener('DOMContentLoaded', () => {
                   if (tEl) title = tEl.textContent.trim();
                 }
                 if (title && !title.toLowerCase().includes('avatar') && !title.toLowerCase().includes('logo')) {
-                  collectedMap.set(m[1], {
-                    uuid: m[1],
+                  addClip({
+                    id: m[1],
                     title: title || `Suno_${m[1].substring(0, 8)}`,
-                    targetUrl: `https://cdn1.suno.ai/${m[1]}.mp3`
+                    audio_url: `https://cdn1.suno.ai/${m[1]}.mp3`
                   });
                 }
               }
             });
           }
 
-          // 8. Continuous Deep Scroll to Absolute Bottom until 100% of songs are loaded
+          // 9. Continuous Unstoppable Deep Scroll: Runs continuously as long as songs keep popping up!
           const findScrollContainers = () => {
             const list = [];
             document.querySelectorAll('*').forEach(el => {
@@ -2304,44 +2309,48 @@ document.addEventListener('DOMContentLoaded', () => {
           const scrollContainers = findScrollContainers();
           let prevCount = 0;
           let noChangeStreaks = 0;
-          const maxScrollSteps = 150; // Supports workspaces with thousands of songs
+          const maxScrollSteps = 300; // Allows scanning massive workspaces of any size
 
           for (let step = 0; step < maxScrollSteps; step++) {
             harvestDOM();
+            harvestReactTree();
 
             // Scroll each container down incrementally and to bottom
             scrollContainers.forEach(c => {
-              c.scrollTop += 1500;
-              if (c.scrollTop + c.clientHeight >= c.scrollHeight - 200) {
+              c.scrollTop += 1800;
+              if (c.scrollTop + c.clientHeight >= c.scrollHeight - 300) {
                 c.scrollTop = c.scrollHeight;
               }
             });
-            window.scrollBy(0, 1500);
+            window.scrollBy(0, 1800);
 
             // Give React virtualizer time to render and fetch next page batch
-            await new Promise(r => setTimeout(r, 100));
+            await new Promise(r => setTimeout(r, 110));
 
             harvestDOM();
+            harvestReactTree();
 
             if (targetSongCount > 0 && collectedMap.size >= targetSongCount) {
               break; // Reached exact target count!
             }
 
-            if (collectedMap.size === prevCount) {
-              noChangeStreaks++;
-              if (noChangeStreaks >= 6) {
-                // Give one extra kick to trigger Suno's infinite scroll loader
-                scrollContainers.forEach(c => { c.scrollTop = c.scrollHeight; });
-                window.scrollTo(0, document.body.scrollHeight);
-                await new Promise(r => setTimeout(r, 300));
-                harvestDOM();
-                if (collectedMap.size === prevCount) {
-                  break; // True bottom reached
-                }
-              }
-            } else {
+            // If songs are still popping up, reset streak counter to keep going!
+            if (collectedMap.size > prevCount) {
               noChangeStreaks = 0;
               prevCount = collectedMap.size;
+            } else {
+              noChangeStreaks++;
+              if (noChangeStreaks >= 8) {
+                // Give one final aggressive bottom kick
+                scrollContainers.forEach(c => { c.scrollTop = c.scrollHeight; });
+                window.scrollTo(0, document.body.scrollHeight);
+                await new Promise(r => setTimeout(r, 350));
+                harvestDOM();
+                harvestReactTree();
+                if (collectedMap.size === prevCount) {
+                  break; // Absolutely no more songs popped up!
+                }
+              }
             }
           }
 
