@@ -692,7 +692,6 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
           <div class="track-meta">
             <span>${track.uuid ? track.uuid.substring(0, 18) + '...' : 'Direct Stream'}</span>
-            ${track.tags ? `<span class="track-tag">${track.tags.substring(0, 24)}</span>` : ''}
           </div>
         </div>
         <div class="track-actions">
