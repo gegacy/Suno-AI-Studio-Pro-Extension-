@@ -2075,15 +2075,31 @@ document.addEventListener('DOMContentLoaded', () => {
             });
           };
 
-          // 2. Ingest live captured clips from network interceptor & localStorage
+          // 2. Extract active workspace/project UUID from URL
+          const pageUrl = window.location.href;
+          const projectMatch = pageUrl.match(/\/project\/([a-f0-9-]+)/i) || 
+                               pageUrl.match(/\/workspace\/([a-f0-9-]+)/i) || 
+                               pageUrl.match(/\/playlist\/([a-f0-9-]+)/i) ||
+                               pageUrl.match(/wid=([a-f0-9-]+)/i) ||
+                               pageUrl.match(/workspace_id=([a-f0-9-]+)/i) ||
+                               pageUrl.match(/project_id=([a-f0-9-]+)/i);
+
+          const workspaceUuid = (projectMatch && projectMatch[1]) ? projectMatch[1] : null;
+
+          // 3. Ingest live captured clips strictly belonging to this workspace or session
           try {
             const capturedClips = window.__SUNO_CAPTURED_CLIPS__ || JSON.parse(localStorage.getItem("suno_captured_clips_store") || "{}");
             for (const id in capturedClips) {
-              if (capturedClips[id]) addClip(capturedClips[id]);
+              const c = capturedClips[id];
+              if (c) {
+                if (!workspaceUuid || !c.workspace_id || c.workspace_id === workspaceUuid || c.project_id === workspaceUuid) {
+                  addClip(c);
+                }
+              }
             }
           } catch (e) {}
 
-          // 3. Extract Clerk auth token from MAIN world
+          // 4. Extract Clerk auth token from MAIN world
           let authHeader = {};
           try {
             if (window.Clerk && window.Clerk.session) {
@@ -2110,18 +2126,7 @@ document.addEventListener('DOMContentLoaded', () => {
             } catch (e) {}
           }
 
-          // 4. Extract active workspace/project UUID from URL
-          const pageUrl = window.location.href;
-          const projectMatch = pageUrl.match(/\/project\/([a-f0-9-]+)/i) || 
-                               pageUrl.match(/\/workspace\/([a-f0-9-]+)/i) || 
-                               pageUrl.match(/\/playlist\/([a-f0-9-]+)/i) ||
-                               pageUrl.match(/wid=([a-f0-9-]+)/i) ||
-                               pageUrl.match(/workspace_id=([a-f0-9-]+)/i) ||
-                               pageUrl.match(/project_id=([a-f0-9-]+)/i);
-
-          const workspaceUuid = (projectMatch && projectMatch[1]) ? projectMatch[1] : null;
-
-          // 5. Build Comprehensive Workspace Candidate Endpoints
+          // 5. Build Comprehensive Workspace Candidate Endpoints strictly scoped to active workspace
           const candidateEndpoints = [];
           if (workspaceUuid) {
             candidateEndpoints.push({ name: 'Project Clips 1-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/project_clips/${workspaceUuid}/?page=${p + 1}` });
@@ -2136,27 +2141,7 @@ document.addEventListener('DOMContentLoaded', () => {
             candidateEndpoints.push({ name: 'Clips Project Filter', getUrl: (p) => `https://studio-api.suno.ai/api/clips/?project_id=${workspaceUuid}&page=${p}` });
             candidateEndpoints.push({ name: 'Playlist 1-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/playlist/${workspaceUuid}/?page=${p + 1}` });
             candidateEndpoints.push({ name: 'Playlist 0-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/playlist/${workspaceUuid}/?page=${p}` });
-          }
-
-          // Also check captured live API URL
-          let capturedUrl = window.lastSunoApiUrl || localStorage.getItem("suno_last_api_url");
-          if (capturedUrl && workspaceUuid && capturedUrl.includes(workspaceUuid)) {
-            try {
-              const urlObj = new URL(capturedUrl);
-              urlObj.searchParams.delete('page');
-              candidateEndpoints.unshift({
-                name: 'Captured Live API URL',
-                getUrl: (page) => {
-                  const u = new URL(urlObj.toString());
-                  u.searchParams.set('page', page);
-                  return u.toString();
-                }
-              });
-            } catch (e) {}
-          }
-
-          // Fallback to general feeds only if no workspace UUID is present
-          if (!workspaceUuid) {
+          } else {
             candidateEndpoints.push({ name: 'Feed v2 Default', getUrl: (p) => `https://studio-api.suno.ai/api/feed/v2?page=${p}` });
             candidateEndpoints.push({ name: 'Feed Default', getUrl: (p) => `https://studio-api.suno.ai/api/feed/?page=${p}` });
           }
