@@ -672,7 +672,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const item = document.createElement('div');
       item.className = `track-item ${track.selected ? 'checked' : ''} ${isPlaying ? 'playing' : ''} ${track.isDownloaded ? 'is-downloaded' : ''}`;
 
-      const isReady = track.audioUrl && track.audioUrl.length > 5 && !track.audioUrl.includes('placeholder');
+      const hasAudio = (track.audioUrl && track.audioUrl.length > 5) || (track.targetUrl && track.targetUrl.length > 5) || (track.uuid && track.uuid.length > 10);
+      const isReady = hasAudio && (!track.status || track.status === 'complete' || track.status === 'streaming');
       let statusBadgeHtml = '';
       if (track.isDownloaded) {
         statusBadgeHtml = '<span class="status-badge saved" style="background: rgba(46, 213, 115, 0.2); color: #2ed573; border: 1px solid rgba(46, 213, 115, 0.4);">✅ Saved</span>';
@@ -2048,12 +2049,19 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!item) return;
             const clip = item.clip || item;
             if (!clip || !clip.id || collectedMap.has(clip.id)) return;
+            const cleanTitle = clip.title || clip.metadata?.prompt?.substring(0, 35) || `Suno_${clip.id.substring(0, 8)}`;
+            const audioStreamUrl = clip.audio_url || `https://cdn1.suno.ai/${clip.id}.mp3`;
             collectedMap.set(clip.id, {
               uuid: clip.id,
-              title: clip.title || clip.metadata?.prompt?.substring(0, 35) || `Suno_${clip.id.substring(0, 8)}`,
+              title: cleanTitle,
               tags: clip.metadata?.tags || '',
               prompt: clip.metadata?.prompt || '',
-              targetUrl: clip.audio_url || `https://cdn1.suno.ai/${clip.id}.mp3`
+              audioUrl: audioStreamUrl,
+              targetUrl: audioStreamUrl,
+              bpm: clip.metadata?.bpm || null,
+              key: clip.metadata?.key || null,
+              duration: clip.duration || clip.metadata?.duration || 180,
+              status: clip.status || 'complete'
             });
           };
 
