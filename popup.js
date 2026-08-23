@@ -689,8 +689,6 @@ document.addEventListener('DOMContentLoaded', () => {
           <div class="track-title-row">
             <span class="track-title" title="${track.title || 'Suno Track'}">${track.title || 'Suno Track'}</span>
             ${statusBadgeHtml}
-            ${track.bpm ? `<span class="track-badge bpm" title="Detected Tempo">⚡ ${track.bpm} BPM</span>` : ''}
-            ${track.key ? `<span class="track-badge key" title="Detected Musical Key">🎵 ${track.key}</span>` : ''}
           </div>
           <div class="track-meta">
             <span>${track.uuid ? track.uuid.substring(0, 18) + '...' : 'Direct Stream'}</span>
