@@ -2792,21 +2792,59 @@ document.addEventListener('DOMContentLoaded', () => {
       track.audioUrl,
       track.uuid ? `https://cdn1.suno.ai/${track.uuid}.mp3` : null,
       track.uuid ? `https://cdn2.suno.ai/${track.uuid}.mp3` : null,
+      track.uuid ? `https://cdn.suno.ai/${track.uuid}.mp3` : null,
       track.uuid ? `https://audiopipe.suno.ai/?item_id=${track.uuid}` : null
-    ].filter(Boolean);
+    ].filter(u => typeof u === 'string' && u.startsWith('http'));
 
     const uniqueUrls = Array.from(new Set(candidateUrls));
     let lastError = null;
 
     for (const u of uniqueUrls) {
       try {
-        const response = await fetch(u, { mode: 'cors' });
+        const response = await fetch(u);
         if (response.ok) {
-          return await response.arrayBuffer();
+          const buf = await response.arrayBuffer();
+          if (buf && buf.byteLength > 1000) {
+            return buf;
+          }
         }
       } catch (err) {
         lastError = err;
       }
+    }
+
+    // In-tab fallback fetcher in case popup context is restricted
+    if (track.uuid) {
+      try {
+        const tab = await getTargetSunoTab();
+        if (tab && tab.id) {
+          const tabResults = await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            world: "MAIN",
+            args: [track.uuid],
+            func: async (uuid) => {
+              const urls = [
+                `https://cdn1.suno.ai/${uuid}.mp3`,
+                `https://cdn2.suno.ai/${uuid}.mp3`,
+                `https://audiopipe.suno.ai/?item_id=${uuid}`
+              ];
+              for (const u of urls) {
+                try {
+                  const res = await fetch(u);
+                  if (res.ok) {
+                    const ab = await res.arrayBuffer();
+                    return Array.from(new Uint8Array(ab));
+                  }
+                } catch(e) {}
+              }
+              return null;
+            }
+          });
+          if (tabResults && tabResults[0] && tabResults[0].result) {
+            return new Uint8Array(tabResults[0].result).buffer;
+          }
+        }
+      } catch(tabErr) {}
     }
 
     throw lastError || new Error(`Could not fetch audio for ${track.title || track.uuid || 'track'}`);
@@ -3004,8 +3042,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         await new Promise(r => setTimeout(r, 200));
       } catch (err) {
-        console.error('[Batch Error]', err);
-        setStatus(`Error on ${filenameOnly}: ${err.message}`, 'error');
+        console.warn('[Batch Download Notice]', filenameOnly, err.message);
+        setStatus(`⚠️ Skipped ${filenameOnly}: ${err.message}`, 'error');
       }
     }
 
