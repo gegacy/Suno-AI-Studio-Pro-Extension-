@@ -1687,10 +1687,18 @@ document.addEventListener('DOMContentLoaded', () => {
               const found = tracks.find(t => t.uuid === item.id);
               if (found) {
                 if (item.title && item.title.trim()) found.title = item.title.trim();
-                if (item.metadata) {
-                  found.tags = item.metadata.tags || '';
-                  found.prompt = item.metadata.prompt || '';
+                if (item.audio_url) {
+                  found.audioUrl = item.audio_url;
+                  found.targetUrl = item.audio_url;
                 }
+                if (item.metadata) {
+                  found.tags = item.metadata.tags || found.tags || '';
+                  found.prompt = item.metadata.prompt || found.prompt || '';
+                  found.duration = item.metadata.duration || found.duration || 180;
+                  found.bpm = item.metadata.bpm || found.bpm || null;
+                  found.key = item.metadata.key || found.key || null;
+                }
+                found.status = item.status || 'complete';
               }
             });
           }
@@ -2401,7 +2409,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
         detectedTracks = items.map(t => {
           const isDownloaded = downloadedUuidSet.has(t.uuid);
-          return { ...t, isDownloaded, selected: !isDownloaded };
+          const cleanTitle = (t.title && t.title.trim() && !t.title.startsWith('Suno_')) ? t.title.trim() : (t.prompt ? t.prompt.substring(0, 35) : `Suno_${t.uuid ? t.uuid.substring(0, 8) : 'Track'}`);
+          const streamUrl = t.audioUrl || t.targetUrl || `https://cdn1.suno.ai/${t.uuid}.mp3`;
+          return {
+            uuid: t.uuid,
+            title: cleanTitle,
+            tags: t.tags || '',
+            prompt: t.prompt || '',
+            audioUrl: streamUrl,
+            targetUrl: streamUrl,
+            bpm: t.bpm || null,
+            key: t.key || null,
+            duration: t.duration || 180,
+            status: t.status || 'complete',
+            isDownloaded,
+            selected: !isDownloaded
+          };
         });
 
         const newCount = detectedTracks.filter(t => !t.isDownloaded).length;
