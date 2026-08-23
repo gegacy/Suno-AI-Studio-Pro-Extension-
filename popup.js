@@ -2725,6 +2725,32 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  async function robustFetchAudio(track) {
+    const candidateUrls = [
+      track.targetUrl,
+      track.audioUrl,
+      track.uuid ? `https://cdn1.suno.ai/${track.uuid}.mp3` : null,
+      track.uuid ? `https://cdn2.suno.ai/${track.uuid}.mp3` : null,
+      track.uuid ? `https://audiopipe.suno.ai/?item_id=${track.uuid}` : null
+    ].filter(Boolean);
+
+    const uniqueUrls = Array.from(new Set(candidateUrls));
+    let lastError = null;
+
+    for (const u of uniqueUrls) {
+      try {
+        const response = await fetch(u, { mode: 'cors' });
+        if (response.ok) {
+          return await response.arrayBuffer();
+        }
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    throw lastError || new Error(`Could not fetch audio for ${track.title || track.uuid || 'track'}`);
+  }
+
   async function downloadSingleTrack(track, index) {
     if (track.isDownloaded || (track.uuid && downloadedUuidSet.has(track.uuid))) {
       const decision = await showRedownloadAlert({
@@ -2743,13 +2769,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     try {
       setStatus(`Fetching & rendering ${filepath.split('/').pop()}...`, 'info');
-      let response = await fetch(track.targetUrl);
-      if (!response.ok && track.uuid) {
-        response = await fetch(`https://cdn2.suno.ai/${track.uuid}.mp3`);
-      }
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-
-      const arrayBuffer = await response.arrayBuffer();
+      const arrayBuffer = await robustFetchAudio(track);
       const wavBlob = await renderWavBuffer(arrayBuffer, targetSampleRate, track);
       triggerBlobDownload(wavBlob, filepath);
       markUuidAsDownloaded(track.uuid);
@@ -2866,13 +2886,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (currentTrackName) currentTrackName.textContent = filenameOnly;
 
       try {
-        let response = await fetch(track.targetUrl);
-        if (!response.ok && track.uuid) {
-          response = await fetch(`https://cdn2.suno.ai/${track.uuid}.mp3`);
-        }
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-
-        const arrayBuffer = await response.arrayBuffer();
+        const arrayBuffer = await robustFetchAudio(track);
         const wavBlob = await renderWavBuffer(arrayBuffer, targetSampleRate, track);
         triggerBlobDownload(wavBlob, filepath);
         markUuidAsDownloaded(track.uuid);
