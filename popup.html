@@ -189,6 +189,31 @@
                 </select>
               </div>
               <div class="creator-input-group">
+                <label for="distro-num-songs">🔢 Number of Songs:</label>
+                <select id="distro-num-songs" class="custom-select" style="padding: 4px 6px; font-size: 11px;">
+                  <option value="auto" selected>Auto (Match Selected Songs)</option>
+                  <option value="1">1 Song (Single)</option>
+                  <option value="2">2 Songs (2-Track Single)</option>
+                  <option value="3">3 Songs</option>
+                  <option value="4">4 Songs</option>
+                  <option value="5">5 Songs (EP)</option>
+                  <option value="6">6 Songs</option>
+                  <option value="7">7 Songs</option>
+                  <option value="8">8 Songs</option>
+                  <option value="9">9 Songs</option>
+                  <option value="10">10 Songs (Standard Album)</option>
+                  <option value="12">12 Songs (Studio LP)</option>
+                  <option value="15">15 Songs</option>
+                  <option value="20">20 Songs (Deluxe Album)</option>
+                  <option value="25">25 Songs</option>
+                  <option value="30">30 Songs</option>
+                  <option value="35">35 Songs (Max DistroKid Album)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="creator-grid-row" style="margin-top: 2px;">
+              <div class="creator-input-group" style="grid-column: span 2;">
                 <label for="distro-target-platform">🌐 Target Distributor:</label>
                 <select id="distro-target-platform" class="custom-select" style="padding: 4px 6px; font-size: 11px;">
                   <option value="distrokid" selected>DistroKid (Spotify, Apple, TikTok)</option>
@@ -196,6 +221,23 @@
                   <option value="cdbaby">CD Baby</option>
                   <option value="universal_package">📦 Universal Master ZIP Package</option>
                 </select>
+              </div>
+            </div>
+
+            <!-- 🎵 Manual Song Picker for Distribution -->
+            <div class="distro-picker-box" style="margin-top: 4px; background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(224, 169, 109, 0.25); border-radius: 6px; padding: 7px 9px;">
+              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+                <span style="font-size: 10.5px; font-weight: 700; color: #e0a96d;">🎵 Pick Release Songs (<span id="distro-pick-count" style="color: #2ed573;">0</span> chosen)</span>
+                <div style="display: flex; gap: 3px;">
+                  <button type="button" id="distro-pick-all-btn" class="btn-xs" style="background: rgba(224, 169, 109, 0.2); border: 1px solid #e0a96d; color: #f4e9dc; font-size: 9px; padding: 1px 5px; border-radius: 4px; cursor: pointer;">All</button>
+                  <button type="button" id="distro-pick-fav-btn" class="btn-xs" style="background: rgba(255, 165, 2, 0.2); border: 1px solid #ffa502; color: #ffa502; font-size: 9px; padding: 1px 5px; border-radius: 4px; cursor: pointer;">⭐ Favs</button>
+                  <button type="button" id="distro-pick-5-btn" class="btn-xs" style="background: rgba(46, 213, 115, 0.2); border: 1px solid #2ed573; color: #2ed573; font-size: 9px; padding: 1px 5px; border-radius: 4px; cursor: pointer;">Top 5</button>
+                  <button type="button" id="distro-pick-10-btn" class="btn-xs" style="background: rgba(112, 161, 255, 0.2); border: 1px solid #70a1ff; color: #70a1ff; font-size: 9px; padding: 1px 5px; border-radius: 4px; cursor: pointer;">Top 10</button>
+                  <button type="button" id="distro-clear-btn" class="btn-xs" style="background: rgba(255, 71, 87, 0.2); border: 1px solid #ff4757; color: #ff6b81; font-size: 9px; padding: 1px 5px; border-radius: 4px; cursor: pointer;">Clear</button>
+                </div>
+              </div>
+              <div id="distro-songs-checklist" style="max-height: 130px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding-right: 2px;">
+                <div style="font-size: 10px; color: #a4b0be; text-align: center; padding: 6px;">Scanning workspace songs...</div>
               </div>
             </div>
 

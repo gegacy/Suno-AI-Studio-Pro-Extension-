@@ -71,7 +71,15 @@ document.addEventListener('DOMContentLoaded', () => {
   const distroPrimaryGenre = document.getElementById('distro-primary-genre');
   const distroSongwriterName = document.getElementById('distro-songwriter-name');
   const distroExplicitSelect = document.getElementById('distro-explicit-select');
+  const distroNumSongs = document.getElementById('distro-num-songs');
   const distroTargetPlatform = document.getElementById('distro-target-platform');
+  const distroPickCount = document.getElementById('distro-pick-count');
+  const distroSongsChecklist = document.getElementById('distro-songs-checklist');
+  const distroPickAllBtn = document.getElementById('distro-pick-all-btn');
+  const distroPickFavBtn = document.getElementById('distro-pick-fav-btn');
+  const distroPick5Btn = document.getElementById('distro-pick-5-btn');
+  const distroPick10Btn = document.getElementById('distro-pick-10-btn');
+  const distroClearBtn = document.getElementById('distro-clear-btn');
   const distroLaunchBtn = document.getElementById('distro-launch-btn');
   const distroExportPkgBtn = document.getElementById('distro-export-pkg-btn');
   const distroStatusBox = document.getElementById('distro-status-box');
@@ -339,7 +347,8 @@ document.addEventListener('DOMContentLoaded', () => {
         'suno_distro_album',
         'suno_distro_genre',
         'suno_distro_songwriter',
-        'suno_distro_explicit'
+        'suno_distro_explicit',
+        'suno_distro_num_songs'
       ], (result) => {
         if (result && Array.isArray(result.suno_downloaded_ids)) {
           downloadedUuidSet = new Set(result.suno_downloaded_ids);
@@ -450,6 +459,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (result && result.hasOwnProperty('suno_distro_explicit')) {
           if (distroExplicitSelect) distroExplicitSelect.value = result.suno_distro_explicit;
+        }
+        if (result && result.hasOwnProperty('suno_distro_num_songs')) {
+          if (distroNumSongs) distroNumSongs.value = result.suno_distro_num_songs;
         }
         resolve();
       });
@@ -721,6 +733,135 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     updateCounts();
+    renderDistroSongPicker();
+  }
+
+  // ===== 🎵 MANUAL SONG PICKER FOR DISTRIBUTION (DISTROKID) =====
+  function renderDistroSongPicker() {
+    if (!distroSongsChecklist) return;
+    distroSongsChecklist.innerHTML = '';
+
+    if (detectedTracks.length === 0) {
+      distroSongsChecklist.innerHTML = '<div style="font-size:10px; color:#a4b0be; text-align:center; padding:6px;">No tracks found. Open workspace & scan!</div>';
+      if (distroPickCount) distroPickCount.textContent = '0';
+      return;
+    }
+
+    const selectedTracks = detectedTracks.filter(t => t.selected);
+    if (distroPickCount) distroPickCount.textContent = selectedTracks.length;
+
+    detectedTracks.forEach((track, idx) => {
+      const numPrefix = String(idx + 1).padStart(2, '0');
+      const isFav = favoriteUuidSet && favoriteUuidSet.has(track.uuid);
+      const row = document.createElement('div');
+      row.className = `distro-song-row ${track.selected ? 'selected' : ''}`;
+
+      const durStr = track.duration 
+        ? `${Math.floor(track.duration / 60)}:${String(Math.floor(track.duration % 60)).padStart(2, '0')}` 
+        : (track.bpm ? `${track.bpm} BPM` : '');
+
+      row.innerHTML = `
+        <input type="checkbox" class="distro-song-cb" ${track.selected ? 'checked' : ''} style="accent-color:#10ac84; width:13px; height:13px; cursor:pointer;">
+        <span class="distro-song-num">${numPrefix}</span>
+        <span class="distro-song-title" title="${track.title || 'Track'}">${isFav ? '⭐ ' : ''}${track.title || 'Track ' + numPrefix}</span>
+        <span class="distro-song-badge">${durStr}</span>
+      `;
+
+      const cb = row.querySelector('.distro-song-cb');
+      row.addEventListener('click', (e) => {
+        if (e.target !== cb) {
+          cb.checked = !cb.checked;
+        }
+        track.selected = cb.checked;
+        row.classList.toggle('selected', track.selected);
+        updateCounts();
+        
+        // Sync check state in main track list without full re-render flickering
+        const mainTrackItem = trackList.children[idx];
+        if (mainTrackItem) {
+          const mainCb = mainTrackItem.querySelector('.track-cb');
+          if (mainCb) mainCb.checked = track.selected;
+          mainTrackItem.classList.toggle('checked', track.selected);
+        }
+
+        const curCount = detectedTracks.filter(t => t.selected).length;
+        if (distroPickCount) distroPickCount.textContent = curCount;
+      });
+
+      distroSongsChecklist.appendChild(row);
+    });
+  }
+
+  // DistroKid Picker Quick Select Buttons
+  if (distroPickAllBtn) {
+    distroPickAllBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      detectedTracks.forEach(t => (t.selected = true));
+      if (distroNumSongs) distroNumSongs.value = 'auto';
+      renderTrackList();
+      setStatus(`🎵 Selected all ${detectedTracks.length} songs for release!`, 'info');
+    });
+  }
+
+  if (distroPickFavBtn) {
+    distroPickFavBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      detectedTracks.forEach(t => (t.selected = (favoriteUuidSet && favoriteUuidSet.has(t.uuid))));
+      if (distroNumSongs) distroNumSongs.value = 'auto';
+      renderTrackList();
+      const favCount = detectedTracks.filter(t => t.selected).length;
+      setStatus(`⭐ Selected ${favCount} favorite songs for release!`, 'info');
+    });
+  }
+
+  if (distroPick5Btn) {
+    distroPick5Btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      detectedTracks.forEach((t, i) => (t.selected = (i < 5)));
+      if (distroNumSongs) {
+        distroNumSongs.value = '5';
+        autoSave('suno_distro_num_songs', '5');
+      }
+      renderTrackList();
+      setStatus(`⚡ Selected Top 5 songs (EP) for release!`, 'info');
+    });
+  }
+
+  if (distroPick10Btn) {
+    distroPick10Btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      detectedTracks.forEach((t, i) => (t.selected = (i < 10)));
+      if (distroNumSongs) {
+        distroNumSongs.value = '10';
+        autoSave('suno_distro_num_songs', '10');
+      }
+      renderTrackList();
+      setStatus(`⚡ Selected Top 10 songs (Album) for release!`, 'info');
+    });
+  }
+
+  if (distroClearBtn) {
+    distroClearBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      detectedTracks.forEach(t => (t.selected = false));
+      renderTrackList();
+      setStatus(`Cleared song selection.`, 'info');
+    });
+  }
+
+  if (distroNumSongs) {
+    distroNumSongs.addEventListener('change', () => {
+      const val = distroNumSongs.value;
+      autoSave('suno_distro_num_songs', val);
+      if (val !== 'auto') {
+        const n = parseInt(val);
+        if (!isNaN(n) && n > 0) {
+          detectedTracks.forEach((t, i) => (t.selected = (i < n)));
+          renderTrackList();
+          setStatus(`🔢 Auto-selected first ${n} songs for release!`, 'info');
+        }
+      }
+    });
   }
 
   // Filter Tabs Event Listeners
@@ -3113,8 +3254,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (distroStatusBox) distroStatusBox.style.display = 'block';
     if (distroStatusText) distroStatusText.textContent = `🚀 Preparing release payload for "${album}"...`;
 
-    // Filter active tracks
+    // Filter active tracks selected in manual picker
     let activeTracks = detectedTracks.filter(t => t.selected);
+    if (distroNumSongs && distroNumSongs.value !== 'auto') {
+      const targetN = parseInt(distroNumSongs.value);
+      if (!isNaN(targetN) && targetN > 0 && activeTracks.length > targetN) {
+        activeTracks = activeTracks.slice(0, targetN);
+      }
+    }
     if (activeTracks.length === 0) activeTracks = detectedTracks;
     if (activeTracks.length === 0) {
       activeTracks = [
