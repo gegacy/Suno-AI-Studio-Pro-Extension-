@@ -2413,10 +2413,15 @@ document.addEventListener('DOMContentLoaded', () => {
         if (distroAlbumTitle && (!distroAlbumTitle.value || distroAlbumTitle.value === 'Studio Masterpiece Vol 1')) {
           distroAlbumTitle.value = currentWorkspaceName;
         }
-        updateWorkspaceStats(currentWorkspaceName, items.length, savedCount);
-        saveTrackCache();
-        enrichTrackMetadata(detectedTracks);
-        renderWorkspacesHub();
+        try {
+          updateWorkspaceStats(currentWorkspaceName, items.length, savedCount);
+        } catch(e) {}
+        try {
+          enrichTrackMetadata(detectedTracks);
+        } catch(e) {}
+        try {
+          renderWorkspacesHub();
+        } catch(e) {}
       } else {
         if (detectedTracks.length === 0) {
           if (scanStatus) scanStatus.textContent = 'No tracks found. Make sure Suno.com is open!';
