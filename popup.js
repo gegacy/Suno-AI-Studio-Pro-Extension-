@@ -2279,28 +2279,68 @@ document.addEventListener('DOMContentLoaded', () => {
             });
           }
 
-          // If count is still less than targetSongCount, trigger fast multi-pass scroll
-          if (targetSongCount === 0 || collectedMap.size < targetSongCount) {
-            const findScrollables = () => Array.from(document.querySelectorAll('*')).filter(el => {
-              const style = window.getComputedStyle(el);
-              return (style.overflowY === 'auto' || style.overflowY === 'scroll') && el.scrollHeight > el.clientHeight;
+          // 8. Continuous Deep Scroll to Absolute Bottom until 100% of songs are loaded
+          const findScrollContainers = () => {
+            const list = [];
+            document.querySelectorAll('*').forEach(el => {
+              try {
+                const style = window.getComputedStyle(el);
+                const hasScroll = (style.overflowY === 'auto' || style.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 40;
+                if (hasScroll) list.push(el);
+              } catch(e) {}
             });
+            if (list.length === 0) list.push(document.documentElement, document.body);
+            return list;
+          };
 
-            let scrollTargets = findScrollables();
-            if (scrollTargets.length === 0) scrollTargets = [document.documentElement, document.body];
+          const scrollContainers = findScrollContainers();
+          let prevCount = 0;
+          let noChangeStreaks = 0;
+          const maxScrollSteps = 150; // Supports workspaces with thousands of songs
 
-            for (let pass = 0; pass < 25; pass++) {
-              harvestDOM();
-              scrollTargets.forEach(el => { el.scrollTop += 1200; });
-              window.scrollBy(0, 1200);
-              await new Promise(r => setTimeout(r, 80));
-              if (targetSongCount > 0 && collectedMap.size >= targetSongCount) break;
-            }
-            
-            window.scrollTo(0, 0);
-            scrollTargets.forEach(el => { el.scrollTop = 0; });
+          for (let step = 0; step < maxScrollSteps; step++) {
             harvestDOM();
+
+            // Scroll each container down incrementally and to bottom
+            scrollContainers.forEach(c => {
+              c.scrollTop += 1500;
+              if (c.scrollTop + c.clientHeight >= c.scrollHeight - 200) {
+                c.scrollTop = c.scrollHeight;
+              }
+            });
+            window.scrollBy(0, 1500);
+
+            // Give React virtualizer time to render and fetch next page batch
+            await new Promise(r => setTimeout(r, 100));
+
+            harvestDOM();
+
+            if (targetSongCount > 0 && collectedMap.size >= targetSongCount) {
+              break; // Reached exact target count!
+            }
+
+            if (collectedMap.size === prevCount) {
+              noChangeStreaks++;
+              if (noChangeStreaks >= 6) {
+                // Give one extra kick to trigger Suno's infinite scroll loader
+                scrollContainers.forEach(c => { c.scrollTop = c.scrollHeight; });
+                window.scrollTo(0, document.body.scrollHeight);
+                await new Promise(r => setTimeout(r, 300));
+                harvestDOM();
+                if (collectedMap.size === prevCount) {
+                  break; // True bottom reached
+                }
+              }
+            } else {
+              noChangeStreaks = 0;
+              prevCount = collectedMap.size;
+            }
           }
+
+          // Smoothly restore scroll position back to top
+          scrollContainers.forEach(c => { c.scrollTop = 0; });
+          window.scrollTo(0, 0);
+          harvestDOM();
 
           return { items: Array.from(collectedMap.values()), wsName };
         }
