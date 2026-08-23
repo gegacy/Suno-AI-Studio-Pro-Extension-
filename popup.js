@@ -2212,19 +2212,15 @@ document.addEventListener('DOMContentLoaded', () => {
             } catch (e) {}
           }
 
-          // 5. Build Comprehensive Workspace Candidate Endpoints strictly scoped to active workspace
+          // 5. Strict Workspace-Only Candidate Endpoints (DO NOT use /feed/v2 which returns global user feed)
           const candidateEndpoints = [];
           if (workspaceUuid) {
             candidateEndpoints.push({ name: 'Project Clips 1-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/project_clips/${workspaceUuid}/?page=${p + 1}` });
             candidateEndpoints.push({ name: 'Project Clips 0-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/project_clips/${workspaceUuid}/?page=${p}` });
-            candidateEndpoints.push({ name: 'Feed v2 Workspace', getUrl: (p) => `https://studio-api.suno.ai/api/feed/v2?workspace_id=${workspaceUuid}&page=${p}` });
-            candidateEndpoints.push({ name: 'Feed v2 Project', getUrl: (p) => `https://studio-api.suno.ai/api/feed/v2?project_id=${workspaceUuid}&page=${p}` });
             candidateEndpoints.push({ name: 'Projects Clips Subroute 1', getUrl: (p) => `https://studio-api.suno.ai/api/projects/${workspaceUuid}/clips?page=${p + 1}` });
             candidateEndpoints.push({ name: 'Projects Clips Subroute 0', getUrl: (p) => `https://studio-api.suno.ai/api/projects/${workspaceUuid}/clips?page=${p}` });
             candidateEndpoints.push({ name: 'Workspaces Clips 1', getUrl: (p) => `https://studio-api.suno.ai/api/workspaces/${workspaceUuid}/clips?page=${p + 1}` });
             candidateEndpoints.push({ name: 'Workspaces Clips 0', getUrl: (p) => `https://studio-api.suno.ai/api/workspaces/${workspaceUuid}/clips?page=${p}` });
-            candidateEndpoints.push({ name: 'Clips Workspace Filter', getUrl: (p) => `https://studio-api.suno.ai/api/clips/?workspace_id=${workspaceUuid}&page=${p}` });
-            candidateEndpoints.push({ name: 'Clips Project Filter', getUrl: (p) => `https://studio-api.suno.ai/api/clips/?project_id=${workspaceUuid}&page=${p}` });
             candidateEndpoints.push({ name: 'Playlist 1-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/playlist/${workspaceUuid}/?page=${p + 1}` });
             candidateEndpoints.push({ name: 'Playlist 0-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/playlist/${workspaceUuid}/?page=${p}` });
           } else {
@@ -2232,7 +2228,7 @@ document.addEventListener('DOMContentLoaded', () => {
             candidateEndpoints.push({ name: 'Feed Default', getUrl: (p) => `https://studio-api.suno.ai/api/feed/?page=${p}` });
           }
 
-          // 6. Deep Paginated Query Engine with Auto-Retry & Multi-Page Harvesting
+          // 6. Deep Paginated Query Engine with Auto-Retry
           async function paginateEndpoint(epObj) {
             let consecutiveEmpty = 0;
             let totalPages = 300;
@@ -2256,10 +2252,10 @@ document.addEventListener('DOMContentLoaded', () => {
                   if (res.ok) {
                     const data = await res.json();
                     let list = [];
-                    if (data.playlist_clips && Array.isArray(data.playlist_clips)) {
-                      list = data.playlist_clips.map(p => p.clip || p).filter(Boolean);
-                    } else if (data.project_clips && Array.isArray(data.project_clips)) {
+                    if (data.project_clips && Array.isArray(data.project_clips)) {
                       list = data.project_clips.map(p => p.clip || p).filter(Boolean);
+                    } else if (data.playlist_clips && Array.isArray(data.playlist_clips)) {
+                      list = data.playlist_clips.map(p => p.clip || p).filter(Boolean);
                     } else if (data.clips && Array.isArray(data.clips)) {
                       list = data.clips;
                     } else if (Array.isArray(data)) {
@@ -2289,7 +2285,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
               if (!pageSucceeded) {
                 consecutiveEmpty++;
-                if (consecutiveEmpty >= 3) break;
+                if (consecutiveEmpty >= 2) break;
               }
             }
           }
@@ -2299,7 +2295,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (targetSongCount > 0 && collectedMap.size >= targetSongCount) break;
           }
 
-          // 9. Continuous Unstoppable Deep Scroll: Runs continuously as long as songs keep popping up!
+          // 7. Master Virtualizer & Continuous Deep Scroll Engine (Harvests 100% of rows directly from active feed)
           const findScrollContainers = () => {
             const list = [];
             document.querySelectorAll('*').forEach(el => {
@@ -2316,46 +2312,43 @@ document.addEventListener('DOMContentLoaded', () => {
           const scrollContainers = findScrollContainers();
           let prevCount = 0;
           let noChangeStreaks = 0;
-          const maxScrollSteps = 300; // Allows scanning massive workspaces of any size
+          const maxScrollSteps = 300;
 
           for (let step = 0; step < maxScrollSteps; step++) {
             harvestDOM();
             harvestReactTree();
 
-            // Scroll each container down incrementally and to bottom
+            // Scroll down incrementally to trigger virtual row rendering
             scrollContainers.forEach(c => {
-              c.scrollTop += 1800;
+              c.scrollTop += 1200;
               if (c.scrollTop + c.clientHeight >= c.scrollHeight - 300) {
                 c.scrollTop = c.scrollHeight;
               }
             });
-            window.scrollBy(0, 1800);
+            window.scrollBy(0, 1200);
 
-            // Give React virtualizer time to render and fetch next page batch
-            await new Promise(r => setTimeout(r, 110));
+            await new Promise(r => setTimeout(r, 120));
 
             harvestDOM();
             harvestReactTree();
 
             if (targetSongCount > 0 && collectedMap.size >= targetSongCount) {
-              break; // Reached exact target count!
+              break;
             }
 
-            // If songs are still popping up, reset streak counter to keep going!
             if (collectedMap.size > prevCount) {
               noChangeStreaks = 0;
               prevCount = collectedMap.size;
             } else {
               noChangeStreaks++;
               if (noChangeStreaks >= 8) {
-                // Give one final aggressive bottom kick
                 scrollContainers.forEach(c => { c.scrollTop = c.scrollHeight; });
                 window.scrollTo(0, document.body.scrollHeight);
                 await new Promise(r => setTimeout(r, 350));
                 harvestDOM();
                 harvestReactTree();
                 if (collectedMap.size === prevCount) {
-                  break; // Absolutely no more songs popped up!
+                  break; // True bottom of workspace reached!
                 }
               }
             }
@@ -2365,6 +2358,7 @@ document.addEventListener('DOMContentLoaded', () => {
           scrollContainers.forEach(c => { c.scrollTop = 0; });
           window.scrollTo(0, 0);
           harvestDOM();
+          harvestReactTree();
 
           return { items: Array.from(collectedMap.values()), wsName };
         }
