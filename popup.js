@@ -492,8 +492,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (result && result.hasOwnProperty('suno_distro_explicit')) {
           if (distroExplicitSelect) distroExplicitSelect.value = result.suno_distro_explicit;
         }
-        if (result && result.hasOwnProperty('suno_distro_num_songs')) {
-          if (distroNumSongs) distroNumSongs.value = result.suno_distro_num_songs;
+        if (result && result.hasOwnProperty('suno_distro_template')) {
+          if (distroNameTemplate) distroNameTemplate.value = result.suno_distro_template;
+        }
+        if (result && result.hasOwnProperty('suno_distro_strip_version')) {
+          if (distroStripVersionCb) distroStripVersionCb.checked = result.suno_distro_strip_version;
+        }
+        if (result && result.hasOwnProperty('suno_distro_title_case')) {
+          if (distroTitleCaseCb) distroTitleCaseCb.checked = result.suno_distro_title_case;
         }
         resolve();
       });
@@ -841,183 +847,6 @@ document.addEventListener('DOMContentLoaded', () => {
   if (keyFilterSelect) {
     keyFilterSelect.addEventListener('change', () => {
       renderTrackList();
-    });
-  }
-
-  function updateFolderMatchStatus() {
-    if (!distroSelectedFolderText) return;
-    const selectedTracks = detectedTracks.filter(t => t.selected);
-    const wavCount = (localFolderFiles && localFolderFiles.wavs) ? localFolderFiles.wavs.length : 0;
-    const artCount = (localFolderFiles && localFolderFiles.arts) ? localFolderFiles.arts.length : 0;
-
-    if (wavCount === 0 && artCount === 0) {
-      distroSelectedFolderText.textContent = 'Auto-matches Cover Art & Mastered WAVs for 1-Click Attachment';
-      distroSelectedFolderText.style.color = '#a4b0be';
-      return;
-    }
-
-    let matchedCount = 0;
-    selectedTracks.forEach(t => {
-      const titleClean = (t.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      const found = localFolderFiles.wavs.find(f => {
-        const fClean = f.name.toLowerCase().replace(/[^a-z0-9]/g, '');
-        return (titleClean && fClean.includes(titleClean)) || (t.uuid && f.name.includes(t.uuid.substring(0, 8)));
-      });
-      if (found) matchedCount++;
-    });
-
-    if (matchedCount > 0 && matchedCount === selectedTracks.length) {
-      distroSelectedFolderText.textContent = `✅ Perfect Match: All ${matchedCount} picked songs matched from local folder!`;
-      distroSelectedFolderText.style.color = '#2ed573';
-    } else if (matchedCount > 0) {
-      distroSelectedFolderText.textContent = `✅ Ready: ${matchedCount}/${selectedTracks.length} picked songs matched (${wavCount} WAVs in folder)`;
-      distroSelectedFolderText.style.color = '#2ed573';
-    } else {
-      distroSelectedFolderText.textContent = `📁 Ready: ${selectedTracks.length} picked songs • ${wavCount} Mastered WAVs selected from folder!`;
-      distroSelectedFolderText.style.color = '#2ed573';
-    }
-  }
-
-  // ===== 🎵 MANUAL SONG PICKER FOR DISTRIBUTION (DISTROKID) =====
-  function renderDistroSongPicker() {
-    if (!distroSongsChecklist) return;
-    distroSongsChecklist.innerHTML = '';
-
-    if (detectedTracks.length === 0) {
-      distroSongsChecklist.innerHTML = '<div style="font-size:10px; color:#a4b0be; text-align:center; padding:6px;">No tracks found. Open workspace & scan!</div>';
-      if (distroPickCount) distroPickCount.textContent = '0';
-      return;
-    }
-
-    const selectedTracks = detectedTracks.filter(t => t.selected);
-    if (distroPickCount) distroPickCount.textContent = selectedTracks.length;
-
-    updateFolderMatchStatus();
-
-    detectedTracks.forEach((track, idx) => {
-      const numPrefix = String(idx + 1).padStart(2, '0');
-      const isFav = favoriteUuidSet && favoriteUuidSet.has(track.uuid);
-      const row = document.createElement('div');
-      row.className = `distro-song-row ${track.selected ? 'selected' : ''}`;
-
-      // Check if matching local WAV exists in folder
-      const titleClean = (track.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      const hasLocalWav = localFolderFiles && localFolderFiles.wavs && localFolderFiles.wavs.some(f => {
-        const fClean = f.name.toLowerCase().replace(/[^a-z0-9]/g, '');
-        return (titleClean && fClean.includes(titleClean)) || (track.uuid && f.name.includes(track.uuid.substring(0, 8)));
-      });
-
-      const wavBadge = hasLocalWav 
-        ? '<span style="font-size:8px; padding:1px 4px; border-radius:3px; background:rgba(46, 213, 115, 0.2); color:#2ed573; border:1px solid rgba(46, 213, 115, 0.4); margin-right:4px;">📁 WAV Ready</span>' 
-        : '';
-
-      const durStr = track.duration 
-        ? `${Math.floor(track.duration / 60)}:${String(Math.floor(track.duration % 60)).padStart(2, '0')}` 
-        : (track.bpm ? `${track.bpm} BPM` : '');
-
-      row.innerHTML = `
-        <input type="checkbox" class="distro-song-cb" ${track.selected ? 'checked' : ''} style="accent-color:#10ac84; width:13px; height:13px; cursor:pointer;">
-        <span class="distro-song-num">${numPrefix}</span>
-        <span class="distro-song-title" title="${track.title || 'Track'}">${isFav ? '⭐ ' : ''}${track.title || 'Track ' + numPrefix}</span>
-        ${wavBadge}
-        <span class="distro-song-badge">${durStr}</span>
-      `;
-
-      const cb = row.querySelector('.distro-song-cb');
-      row.addEventListener('click', (e) => {
-        if (e.target !== cb) {
-          cb.checked = !cb.checked;
-        }
-        track.selected = cb.checked;
-        row.classList.toggle('selected', track.selected);
-        updateCounts();
-        
-        // Sync check state in main track list without full re-render flickering
-        const mainTrackItem = trackList.children[idx];
-        if (mainTrackItem) {
-          const mainCb = mainTrackItem.querySelector('.track-cb');
-          if (mainCb) mainCb.checked = track.selected;
-          mainTrackItem.classList.toggle('checked', track.selected);
-        }
-
-        const curCount = detectedTracks.filter(t => t.selected).length;
-        if (distroPickCount) distroPickCount.textContent = curCount;
-        updateFolderMatchStatus();
-      });
-
-      distroSongsChecklist.appendChild(row);
-    });
-  }
-
-  // DistroKid Picker Quick Select Buttons
-  if (distroPickAllBtn) {
-    distroPickAllBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      detectedTracks.forEach(t => (t.selected = true));
-      if (distroNumSongs) distroNumSongs.value = 'auto';
-      renderTrackList();
-      setStatus(`🎵 Selected all ${detectedTracks.length} songs for release!`, 'info');
-    });
-  }
-
-  if (distroPickFavBtn) {
-    distroPickFavBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      detectedTracks.forEach(t => (t.selected = (favoriteUuidSet && favoriteUuidSet.has(t.uuid))));
-      if (distroNumSongs) distroNumSongs.value = 'auto';
-      renderTrackList();
-      const favCount = detectedTracks.filter(t => t.selected).length;
-      setStatus(`⭐ Selected ${favCount} favorite songs for release!`, 'info');
-    });
-  }
-
-  if (distroPick5Btn) {
-    distroPick5Btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      detectedTracks.forEach((t, i) => (t.selected = (i < 5)));
-      if (distroNumSongs) {
-        distroNumSongs.value = '5';
-        autoSave('suno_distro_num_songs', '5');
-      }
-      renderTrackList();
-      setStatus(`⚡ Selected Top 5 songs (EP) for release!`, 'info');
-    });
-  }
-
-  if (distroPick10Btn) {
-    distroPick10Btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      detectedTracks.forEach((t, i) => (t.selected = (i < 10)));
-      if (distroNumSongs) {
-        distroNumSongs.value = '10';
-        autoSave('suno_distro_num_songs', '10');
-      }
-      renderTrackList();
-      setStatus(`⚡ Selected Top 10 songs (Album) for release!`, 'info');
-    });
-  }
-
-  if (distroClearBtn) {
-    distroClearBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      detectedTracks.forEach(t => (t.selected = false));
-      renderTrackList();
-      setStatus(`Cleared song selection.`, 'info');
-    });
-  }
-
-  if (distroNumSongs) {
-    distroNumSongs.addEventListener('change', () => {
-      const val = distroNumSongs.value;
-      autoSave('suno_distro_num_songs', val);
-      if (val !== 'auto') {
-        const n = parseInt(val);
-        if (!isNaN(n) && n > 0) {
-          detectedTracks.forEach((t, i) => (t.selected = (i < n)));
-          renderTrackList();
-          setStatus(`🔢 Auto-selected first ${n} songs for release!`, 'info');
-        }
-      }
     });
   }
 
