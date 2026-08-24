@@ -1831,6 +1831,27 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // 🌐 Universal Smart Suno Tab Locator (Works across all open tabs/windows even when on DistroKid!)
+  async function getTargetSunoTab() {
+    return new Promise((resolve) => {
+      // 1. Check current active tab first
+      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+        if (tabs && tabs.length > 0 && tabs[0].url && (tabs[0].url.includes('suno.com') || tabs[0].url.includes('suno.ai'))) {
+          return resolve(tabs[0]);
+        }
+        // 2. Search across all open tabs in all windows for Suno.com
+        chrome.tabs.query({ url: ['*://suno.com/*', '*://*.suno.com/*', '*://suno.ai/*', '*://*.suno.ai/*'] }, (sunoTabs) => {
+          if (sunoTabs && sunoTabs.length > 0) {
+            return resolve(sunoTabs[0]);
+          }
+          // 3. Fallback: check active tab
+          if (tabs && tabs.length > 0) return resolve(tabs[0]);
+          resolve(null);
+        });
+      });
+    });
+  }
+
   // Unified Smart Scan (Direct API Pagination + Multi-Container Deep Harvest in ONE click)
   async function runSmartScan() {
     if (smartScanBtn) smartScanBtn.disabled = true;
@@ -1851,15 +1872,13 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      // Avoid executing script on chrome://, about:, or non-suno pages to prevent access errors
       const url = tab.url || '';
       const isRestricted = url.startsWith('chrome://') || 
                            url.startsWith('chrome-extension://') || 
-                           url.startsWith('about:') ||
-                           (!url.includes('suno.com') && !url.includes('suno.ai'));
+                           url.startsWith('about:');
       
-      if (isRestricted) {
-        if (scanStatus) scanStatus.textContent = '⚠️ Please open a Suno.com page to scan tracks!';
+      if (isRestricted || (!url.includes('suno.com') && !url.includes('suno.ai'))) {
+        if (scanStatus) scanStatus.textContent = '⚠️ Please open Suno.com in a tab to scan workspace songs!';
         if (smartScanBtn) smartScanBtn.disabled = false;
         if (detectedTracks.length === 0) renderTrackList();
         return;
@@ -2213,15 +2232,38 @@ document.addEventListener('DOMContentLoaded', () => {
           harvestDOM();
           harvestReactTree();
 
-          return { items: Array.from(collectedMap.values()), wsName };
+          // 5. Extract Artist / Profile Name from Suno
+          let scannedArtist = '';
+          try {
+            if (window.Clerk && window.Clerk.user) {
+              scannedArtist = window.Clerk.user.username || window.Clerk.user.fullName || window.Clerk.user.firstName || '';
+            }
+            if (!scannedArtist) {
+              const pEl = document.querySelector('[data-testid="user-profile"], [class*="profile-name"], [class*="username"], header a[href^="/@"], a[href^="/@"]');
+              if (pEl) {
+                scannedArtist = pEl.textContent.trim().replace(/^@/, '');
+              }
+            }
+          } catch(e) {}
+
+          return { items: Array.from(collectedMap.values()), wsName, scannedArtist };
         }
       });
 
       if (results && results[0] && results[0].result) {
-        const { items, wsName } = results[0].result;
+        const { items, wsName, scannedArtist } = results[0].result;
         if (wsName) {
           currentWorkspaceName = wsName;
           if (workspaceNameDisplay) workspaceNameDisplay.textContent = `📁 ${wsName}`;
+        }
+        if (scannedArtist && scannedArtist.trim()) {
+          const art = scannedArtist.trim();
+          if (distroArtistName && (!distroArtistName.value || distroArtistName.value === 'LO')) {
+            distroArtistName.value = art;
+          }
+          if (customArtistInput && (!customArtistInput.value || customArtistInput.value === 'LO')) {
+            customArtistInput.value = art;
+          }
         }
 
         detectedTracks = items.map(t => {
@@ -4238,6 +4280,53 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
   }
+
+  // 🌐 Distributor Target Platform Switcher & Toggle to DistroKid
+  if (distroTargetPlatform) {
+    distroTargetPlatform.addEventListener('change', () => {
+      const platform = distroTargetPlatform.value;
+      autoSave('suno_distro_platform', platform);
+      if (platform === 'distrokid') {
+        chrome.tabs.query({ url: ['*://distrokid.com/*', '*://*.distrokid.com/*'] }, (tabs) => {
+          if (tabs && tabs.length > 0) {
+            chrome.tabs.update(tabs[0].id, { active: true });
+            setStatus('🌐 Switched to DistroKid upload tab!', 'info');
+          } else {
+            chrome.tabs.create({ url: 'https://distrokid.com/new/' });
+            setStatus('🌐 Opening DistroKid upload portal...', 'info');
+          }
+        });
+      }
+    });
+  }
+
+  // 👤 Scan Artist from DistroKid page if currently active
+  try {
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      if (tabs && tabs.length > 0 && tabs[0].url && tabs[0].url.includes('distrokid.com')) {
+        chrome.scripting.executeScript({
+          target: { tabId: tabs[0].id },
+          func: () => {
+            const el = document.querySelector('select[name="artist_name"], #artist_name, input[name="artist_name"], input[placeholder*="Artist" i]');
+            if (el) {
+              return el.value || (el.selectedOptions && el.selectedOptions[0]?.text) || '';
+            }
+            return '';
+          }
+        }, (res) => {
+          if (res && res[0] && res[0].result && distroArtistName) {
+            const dkArtist = res[0].result.trim();
+            if (dkArtist && (!distroArtistName.value || distroArtistName.value === 'LO')) {
+              distroArtistName.value = dkArtist;
+              if (customArtistInput && (!customArtistInput.value || customArtistInput.value === 'LO')) {
+                customArtistInput.value = dkArtist;
+              }
+            }
+          }
+        });
+      }
+    });
+  } catch(e) {}
 
   // Open external links reliably in a new tab
   document.querySelectorAll('a[target="_blank"]').forEach(a => {
