@@ -68,6 +68,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // 🚀 1-Click Music Distribution (DistroKid) Elements
   const distroDrawer = document.getElementById('distro-drawer');
   const distroArtistName = document.getElementById('distro-artist-name');
+  const distroScanArtistBtn = document.getElementById('distro-scan-artist-btn');
   const distroAlbumTitle = document.getElementById('distro-album-title');
   const distroPrimaryGenre = document.getElementById('distro-primary-genre');
   const distroSongwriterName = document.getElementById('distro-songwriter-name');
@@ -4649,20 +4650,43 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // 👤 Scan Artist from DistroKid page if currently active
-  try {
-    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-      if (tabs && tabs.length > 0 && tabs[0].url && tabs[0].url.includes('distrokid.com')) {
+  // 👤 Universal DistroKid Artist Scanner (Searches across ALL tabs/windows)
+  async function scanDistroKidArtist(notify = false) {
+    if (distroScanArtistBtn) distroScanArtistBtn.textContent = '⏳ Scanning...';
+    try {
+      chrome.tabs.query({ url: ['*://distrokid.com/*', '*://*.distrokid.com/*'] }, async (tabs) => {
+        let targetTab = (tabs && tabs.length > 0) ? tabs[0] : null;
+
+        if (!targetTab) {
+          try {
+            const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+            if (activeTab && activeTab.url && activeTab.url.includes('distrokid.com')) {
+              targetTab = activeTab;
+            }
+          } catch(e) {}
+        }
+
+        if (!targetTab || !targetTab.id) {
+          if (distroScanArtistBtn) distroScanArtistBtn.textContent = '⚡ Auto-Scan DistroKid';
+          if (notify) setStatus('⚠️ No DistroKid tab found. Please open distrokid.com/new/', 'info');
+          return;
+        }
+
         chrome.scripting.executeScript({
-          target: { tabId: tabs[0].id },
+          target: { tabId: targetTab.id },
           func: () => {
             // Pattern 1: Direct input or select element
             const el = document.querySelector('select[name="artist_name"], #artist_name, input[name="artist_name"], input[placeholder*="Artist" i]');
-            if (el && el.value) {
-              return el.value || (el.selectedOptions && el.selectedOptions[0]?.text) || '';
+            if (el && el.value && el.value.trim().length > 0) {
+              const val = (el.selectedOptions && el.selectedOptions[0]?.text) || el.value;
+              if (val && val.trim().length > 0) return val.trim();
             }
-            // Pattern 2: Text node next to "(change)" link in Artist section
-            const changeEls = Array.from(document.querySelectorAll('a, button, span, div')).filter(e => e.textContent.trim().toLowerCase() === '(change)' || e.textContent.trim().toLowerCase() === 'change');
+
+            // Pattern 2: Text node next to "(change)" or "change" link
+            const changeEls = Array.from(document.querySelectorAll('a, button, span, div')).filter(e => {
+              const t = e.textContent.trim().toLowerCase();
+              return t === '(change)' || t === 'change';
+            });
             for (const ch of changeEls) {
               const p = ch.parentElement;
               if (p) {
@@ -4672,29 +4696,51 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
               }
             }
-            // Pattern 3: Spotify / Apple banner text: "appear in Spotify alongside your other Avren Cole release(s)"
-            const allSpans = document.querySelectorAll('p, div, span, label');
+
+            // Pattern 3: Spotify / Apple verification banner text: "appear in Spotify alongside your other Avren Cole release(s)"
+            const allSpans = document.querySelectorAll('p, div, span, label, h1, h2, h3, h4');
             for (const sp of allSpans) {
               const m = sp.textContent.match(/alongside your other\s+([^.]+?)\s+release/i);
               if (m && m[1]) return m[1].trim();
             }
+
+            // Pattern 4: Check for header artist badge or text inside artist row
+            const artistHeaders = Array.from(document.querySelectorAll('div, section, tr')).filter(e => e.textContent.includes('Artist/band name'));
+            for (const row of artistHeaders) {
+              const cleaned = row.textContent.replace(/Artist\/band name/gi, '').replace(/\(?change\)?/gi, '').trim();
+              if (cleaned && cleaned.length > 1 && cleaned.length < 40) return cleaned;
+            }
+
             return '';
           }
         }, (res) => {
-          if (res && res[0] && res[0].result && distroArtistName) {
+          if (distroScanArtistBtn) distroScanArtistBtn.textContent = '⚡ Auto-Scan DistroKid';
+          if (res && res[0] && res[0].result) {
             const dkArtist = res[0].result.trim();
-            if (dkArtist) {
+            if (dkArtist && distroArtistName) {
               distroArtistName.value = dkArtist;
-              if (customArtistInput) {
-                customArtistInput.value = dkArtist;
-              }
+              if (customArtistInput) customArtistInput.value = dkArtist;
               autoSave('suno_distro_artist', dkArtist);
+              updateMultiTrackNamingPreview();
+              if (notify) setStatus(`✅ Auto-scanned artist from DistroKid: "${dkArtist}"!`, 'success');
+              return;
             }
           }
+          if (notify) setStatus('DistroKid page scanned. Artist field up to date!', 'info');
         });
-      }
-    });
-  } catch(e) {}
+      });
+    } catch(err) {
+      if (distroScanArtistBtn) distroScanArtistBtn.textContent = '⚡ Auto-Scan DistroKid';
+      if (notify) setStatus('Scan note: ' + err.message, 'info');
+    }
+  }
+
+  if (distroScanArtistBtn) {
+    distroScanArtistBtn.addEventListener('click', () => scanDistroKidArtist(true));
+  }
+
+  // Auto-scan on initialization
+  scanDistroKidArtist(false);
 
   // Open external links reliably in a new tab
   document.querySelectorAll('a[target="_blank"]').forEach(a => {

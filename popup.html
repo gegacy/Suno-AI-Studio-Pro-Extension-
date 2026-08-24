@@ -161,8 +161,11 @@
               <div class="distro-card-title">📋 1. Release Identity & DSP Credits</div>
               <div class="creator-grid-row">
                 <div class="creator-input-group">
-                  <label for="distro-artist-name">👤 Artist / Band Name:</label>
-                  <input type="text" id="distro-artist-name" class="creator-input" placeholder="Artist Name (e.g. LO)" value="LO">
+                  <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px;">
+                    <label for="distro-artist-name">👤 Artist / Band Name:</label>
+                    <button type="button" id="distro-scan-artist-btn" style="background: rgba(46, 213, 115, 0.2); border: 1px solid #2ed573; color: #2ed573; font-size: 8.5px; padding: 1px 5px; border-radius: 3px; cursor: pointer; font-weight: bold;" title="Auto-detect artist from open DistroKid page">⚡ Auto-Scan DistroKid</button>
+                  </div>
+                  <input type="text" id="distro-artist-name" class="creator-input" placeholder="Artist Name (e.g. Avren Cole)" value="Avren Cole">
                 </div>
                 <div class="creator-input-group">
                   <label for="distro-album-title">💿 Release / Album Title:</label>
