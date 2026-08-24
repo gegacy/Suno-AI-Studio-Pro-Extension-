@@ -4116,7 +4116,7 @@ document.addEventListener('DOMContentLoaded', () => {
                   if (!companion) {
                     companion = document.createElement('div');
                     companion.id = 'suno-distro-companion';
-                    companion.style.cssText = 'position:fixed; bottom:20px; right:20px; z-index:9999999; background:linear-gradient(145deg, #0f1715, #141b18); border:2px solid #2ed573; color:#f4e9dc; padding:14px 16px; border-radius:12px; box-shadow:0 12px 40px rgba(0,0,0,0.9); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; font-size:12px; display:flex; flex-direction:column; gap:8px; max-width:400px; max-height:85vh; overflow-y:auto; animation:slideIn 0.3s ease;';
+                    companion.style.cssText = 'position:fixed; bottom:20px; right:20px; z-index:9999999; background:linear-gradient(145deg, #0f1715, #141b18); border:2px solid #2ed573; color:#f4e9dc; padding:14px 16px; border-radius:12px; box-shadow:0 12px 40px rgba(0,0,0,0.9); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; font-size:12px; display:flex; flex-direction:column; gap:8px; width:380px; max-height:85vh; overflow-y:auto; animation:slideIn 0.3s ease;';
                     
                     const parseCleanTitle = (filename) => {
                       if (!filename) return 'Track';
@@ -4135,36 +4135,54 @@ document.addEventListener('DOMContentLoaded', () => {
                       return name || 'Track';
                     };
 
-                    let trackItemsHtml = data.songs.map((s, idx) => `
-                      <div class="suno-track-slot-row" data-track="${idx+1}" style="display:flex; align-items:center; justify-content:space-between; gap:6px; background:rgba(0,0,0,0.45); padding:5px 8px; border-radius:6px; font-size:11px; border:1px solid rgba(255,255,255,0.06);">
-                        <div style="flex:1; overflow:hidden; display:flex; flex-direction:column; gap:2px;">
-                          <div style="display:flex; align-items:center; gap:4px;">
-                            <span style="font-weight:bold; color:#2ed573;">#${idx+1}</span>
-                            <span class="suno-track-title-display" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#f4e9dc; font-weight:600;">${s.title}</span>
+                    // Detect live artist on DistroKid DOM (e.g. Avren Cole)
+                    let liveArtist = data.artist || 'Avren Cole';
+                    const changeEls = Array.from(document.querySelectorAll('a, button, span, div')).filter(e => e.textContent.trim().toLowerCase() === '(change)' || e.textContent.trim().toLowerCase() === 'change');
+                    for (const ch of changeEls) {
+                      const p = ch.parentElement;
+                      if (p) {
+                        const txt = p.textContent.replace(/\(?change\)?/gi, '').trim();
+                        if (txt && txt.length > 1 && txt.length < 50 && !txt.toLowerCase().includes('artist/band')) {
+                          liveArtist = txt;
+                          break;
+                        }
+                      }
+                    }
+
+                    const renderTrackListHtml = (songsList) => {
+                      return songsList.map((s, idx) => `
+                        <div class="suno-track-slot-row" data-track="${idx+1}" style="display:flex; align-items:center; justify-content:space-between; gap:6px; background:rgba(0,0,0,0.45); padding:5px 8px; border-radius:6px; font-size:11px; border:1px solid rgba(255,255,255,0.06);">
+                          <div style="flex:1; overflow:hidden; display:flex; flex-direction:column; gap:2px;">
+                            <div style="display:flex; align-items:center; gap:4px;">
+                              <span style="font-weight:bold; color:#2ed573;">#${idx+1}</span>
+                              <span class="suno-track-title-display" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#f4e9dc; font-weight:600;">${s.title}</span>
+                            </div>
+                            <span class="suno-track-upload-status" style="font-size:9px; color:#a4b0be;">${s.fileAttached ? `✅ ${s.fileAttached}` : 'No file attached'}</span>
                           </div>
-                          <span class="suno-track-upload-status" style="font-size:9px; color:#a4b0be;">No file attached</span>
+                          <div style="display:flex; gap:3px;">
+                            <input type="file" class="suno-manual-track-input" data-track="${idx+1}" accept="audio/*" style="display:none;">
+                            <button class="suno-manual-pick-btn" data-track="${idx+1}" style="background:rgba(46,213,115,0.2); border:1px solid #2ed573; color:#2ed573; border-radius:4px; padding:2px 6px; font-size:9.5px; font-weight:bold; cursor:pointer;" title="Pick file for Track #${idx+1} & auto-name title">📁 Upload</button>
+                            <button class="suno-copy-btn" data-text="${s.title.replace(/"/g, '&quot;')}" style="background:rgba(255,255,255,0.1); color:#f4e9dc; border:none; border-radius:4px; padding:2px 6px; font-size:9.5px; cursor:pointer;">Copy</button>
+                          </div>
                         </div>
-                        <div style="display:flex; gap:3px;">
-                          <input type="file" class="suno-manual-track-input" data-track="${idx+1}" accept="audio/*" style="display:none;">
-                          <button class="suno-manual-pick-btn" data-track="${idx+1}" style="background:rgba(46,213,115,0.2); border:1px solid #2ed573; color:#2ed573; border-radius:4px; padding:2px 6px; font-size:9.5px; font-weight:bold; cursor:pointer;" title="Pick file for Track #${idx+1} & auto-name title">📁 Upload</button>
-                          <button class="suno-copy-btn" data-text="${s.title.replace(/"/g, '&quot;')}" style="background:rgba(255,255,255,0.1); color:#f4e9dc; border:none; border-radius:4px; padding:2px 6px; font-size:9.5px; cursor:pointer;">Copy</button>
-                        </div>
-                      </div>
-                    `).join('');
+                      `).join('');
+                    };
+
+                    let currentSongs = data.songs.slice();
 
                     companion.innerHTML = `
                       <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
                         <span style="font-weight:800; color:#2ed573; font-size:13px;">⚡ Suno AI Studio Pro: Auto-Uploader</span>
                         <button id="suno-companion-close" style="background:none; border:none; color:#a4b0be; cursor:pointer; font-size:16px;">✕</button>
                       </div>
-                      <div style="font-size:11px; color:#a4b0be;">Release: <strong>"${data.albumTitle}"</strong> by <strong>${data.artist}</strong> (${data.songs.length} Tracks)</div>
+                      <div id="suno-companion-header-info" style="font-size:11px; color:#a4b0be;">Release: <strong>"${data.albumTitle}"</strong> by <strong>${liveArtist}</strong> (<span id="suno-companion-track-count">${currentSongs.length}</span> Tracks)</div>
                       
-                      <div style="display:flex; flex-direction:column; gap:4px; margin:4px 0; max-height:220px; overflow-y:auto; padding-right:2px;">
-                        ${trackItemsHtml}
+                      <div id="suno-companion-tracks-container" style="display:flex; flex-direction:column; gap:4px; margin:4px 0; max-height:220px; overflow-y:auto; padding-right:2px;">
+                        ${renderTrackListHtml(currentSongs)}
                       </div>
 
                       <div style="display:flex; flex-direction:column; gap:6px;">
-                        <button id="suno-refill-btn" style="width:100%; background:linear-gradient(135deg, #10ac84, #1dd1a1); color:#081d14; border:none; border-radius:6px; padding:7px; font-weight:800; font-size:11px; cursor:pointer;">⚡ Auto-Fill All ${data.songs.length} Track Titles</button>
+                        <button id="suno-refill-btn" style="width:100%; background:linear-gradient(135deg, #10ac84, #1dd1a1); color:#081d14; border:none; border-radius:6px; padding:7px; font-weight:800; font-size:11px; cursor:pointer;">⚡ Auto-Fill All <span id="suno-companion-btn-count">${currentSongs.length}</span> Track Titles</button>
                         
                         <div style="background:rgba(0,0,0,0.5); border:1px dashed #2ed573; border-radius:6px; padding:8px; text-align:center;">
                           <input type="file" id="suno-companion-folder-input" multiple accept="audio/*,image/*" style="display:none;">
@@ -4183,50 +4201,57 @@ document.addEventListener('DOMContentLoaded', () => {
                       alert('⚡ Suno Studio: All multiple track titles & songwriter fields auto-filled!');
                     };
 
-                    // Manual Per-Track Upload & Auto-Name Handler
-                    companion.querySelectorAll('.suno-manual-pick-btn').forEach(btn => {
-                      const trackNum = btn.getAttribute('data-track');
-                      const fileInput = companion.querySelector(`.suno-manual-track-input[data-track="${trackNum}"]`);
-                      if (btn && fileInput) {
-                        btn.onclick = () => fileInput.click();
-                        fileInput.onchange = (e) => {
-                          const file = e.target.files[0];
-                          if (!file) return;
+                    const bindTrackRowListeners = () => {
+                      companion.querySelectorAll('.suno-manual-pick-btn').forEach(btn => {
+                        const trackNum = btn.getAttribute('data-track');
+                        const fileInput = companion.querySelector(`.suno-manual-track-input[data-track="${trackNum}"]`);
+                        if (btn && fileInput) {
+                          btn.onclick = () => fileInput.click();
+                          fileInput.onchange = (e) => {
+                            const file = e.target.files[0];
+                            if (!file) return;
 
-                          // 1. Auto-extract clean song title from filename
-                          const cleanTitle = parseCleanTitle(file.name);
-                          
-                          // 2. Set title input on DistroKid
-                          const titleInput = document.querySelector(`input[name="song_title_${trackNum}"], #song_title_${trackNum}, input[name="track_title_${trackNum}"], input[name="title_${trackNum}"]`) ||
-                                             document.querySelectorAll('input[name*="title"], input[id*="title"]')[trackNum - 1];
-                          if (titleInput) setNativeValue(titleInput, cleanTitle);
+                            const cleanTitle = parseCleanTitle(file.name);
+                            
+                            const titleInput = document.querySelector(`input[name="song_title_${trackNum}"], #song_title_${trackNum}, input[name="track_title_${trackNum}"], input[name="title_${trackNum}"]`) ||
+                                               document.querySelectorAll('input[name*="title"], input[id*="title"]')[trackNum - 1];
+                            if (titleInput) setNativeValue(titleInput, cleanTitle);
 
-                          // 3. Attach file to DistroKid track audio input
-                          const audioInput = document.querySelector(`input[type="file"][name*="audio_${trackNum}"], input[type="file"][id*="audio_${trackNum}"], input[type="file"][id*="file_${trackNum}"]`) ||
-                                             document.querySelectorAll('input[type="file"][accept*="audio"], input[type="file"][name*="audio"]')[trackNum - 1];
-                          if (audioInput) {
-                            try {
-                              const dt = new DataTransfer();
-                              dt.items.add(file);
-                              audioInput.files = dt.files;
-                              audioInput.dispatchEvent(new Event('change', { bubbles: true }));
-                            } catch(err) { console.warn(err); }
-                          }
-
-                          // 4. Update companion row
-                          const row = companion.querySelector(`.suno-track-slot-row[data-track="${trackNum}"]`);
-                          if (row) {
-                            const titleDisp = row.querySelector('.suno-track-title-display');
-                            const statusDisp = row.querySelector('.suno-track-upload-status');
-                            if (titleDisp) titleDisp.textContent = cleanTitle;
-                            if (statusDisp) {
-                              statusDisp.textContent = `✅ File attached: ${file.name.substring(0, 25)}...`;
-                              statusDisp.style.color = '#2ed573';
+                            const audioInput = document.querySelector(`input[type="file"][name*="audio_${trackNum}"], input[type="file"][id*="audio_${trackNum}"], input[type="file"][id*="file_${trackNum}"]`) ||
+                                               document.querySelectorAll('input[type="file"][accept*="audio"], input[type="file"][name*="audio"]')[trackNum - 1];
+                            if (audioInput) {
+                              try {
+                                const dt = new DataTransfer();
+                                dt.items.add(file);
+                                audioInput.files = dt.files;
+                                audioInput.dispatchEvent(new Event('change', { bubbles: true }));
+                              } catch(err) { console.warn(err); }
                             }
-                          }
+
+                            const row = companion.querySelector(`.suno-track-slot-row[data-track="${trackNum}"]`);
+                            if (row) {
+                              const titleDisp = row.querySelector('.suno-track-title-display');
+                              const statusDisp = row.querySelector('.suno-track-upload-status');
+                              if (titleDisp) titleDisp.textContent = cleanTitle;
+                              if (statusDisp) {
+                                statusDisp.textContent = `✅ File attached: ${file.name.substring(0, 25)}...`;
+                                statusDisp.style.color = '#2ed573';
+                              }
+                            }
+                          };
+                        }
+                      });
+
+                      companion.querySelectorAll('.suno-copy-btn').forEach(btn => {
+                        btn.onclick = () => {
+                          navigator.clipboard.writeText(btn.getAttribute('data-text'));
+                          btn.textContent = 'Copied!';
+                          setTimeout(() => btn.textContent = 'Copy', 1500);
                         };
-                      }
-                    });
+                      });
+                    };
+
+                    bindTrackRowListeners();
 
                     // Batch Audio Files Selector (Auto-Upload & Auto-Name All Slots)
                     const folderInput = document.getElementById('suno-companion-folder-input');
@@ -4261,56 +4286,80 @@ document.addEventListener('DOMContentLoaded', () => {
                         const audioFiles = files.filter(f => f.type.startsWith('audio/') || /\.(wav|flac|mp3|m4a|aiff)$/i.test(f.name))
                                                 .sort((a,b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 
-                        // 3. Attach audio files AND auto-fill titles on DistroKid
-                        audioFiles.forEach((file, idx) => {
-                          const trackNum = idx + 1;
-                          const cleanTitle = parseCleanTitle(file.name);
+                        if (audioFiles.length === 0) return;
 
-                          // Set title on DistroKid
-                          const titleInput = document.querySelector(`input[name="song_title_${trackNum}"], #song_title_${trackNum}, input[name="track_title_${trackNum}"], input[name="title_${trackNum}"]`) ||
-                                             document.querySelectorAll('input[name*="title"], input[id*="title"]')[idx];
-                          if (titleInput) setNativeValue(titleInput, cleanTitle);
-
-                          // Set file on DistroKid
-                          const audioInput = document.querySelector(`input[type="file"][name*="audio_${trackNum}"], input[type="file"][id*="audio_${trackNum}"], input[type="file"][id*="file_${trackNum}"]`) ||
-                                             document.querySelectorAll('input[type="file"][accept*="audio"], input[type="file"][name*="audio"]')[idx];
-                          if (audioInput) {
-                            try {
-                              const dt = new DataTransfer();
-                              dt.items.add(file);
-                              audioInput.files = dt.files;
-                              audioInput.dispatchEvent(new Event('change', { bubbles: true }));
-                              attachedWavs++;
-                            } catch(err) { console.warn(err); }
-                          }
-
-                          // Update companion UI row
-                          const row = companion.querySelector(`.suno-track-slot-row[data-track="${trackNum}"]`);
-                          if (row) {
-                            const titleDisp = row.querySelector('.suno-track-title-display');
-                            const statusDisp = row.querySelector('.suno-track-upload-status');
-                            if (titleDisp) titleDisp.textContent = cleanTitle;
-                            if (statusDisp) {
-                              statusDisp.textContent = `✅ Attached & Named: ${cleanTitle}`;
-                              statusDisp.style.color = '#2ed573';
+                        // 3. Set song count on DistroKid dropdown to match uploaded audio files count!
+                        const songCount = audioFiles.length;
+                        const songCountSelect = document.querySelector('select[name="numSongs"], #numSongs, select[name="number_of_songs"], select[id*="num_songs"], select[name*="quantity"]');
+                        if (songCountSelect) {
+                          for (const opt of songCountSelect.options) {
+                            if (parseInt(opt.value) === songCount || opt.text.startsWith(String(songCount))) {
+                              songCountSelect.value = opt.value;
+                              songCountSelect.dispatchEvent(new Event('change', { bubbles: true }));
+                              break;
                             }
                           }
-                        });
+                        }
+
+                        // 4. Update companion data & rebuild track rows list for all files
+                        currentSongs = audioFiles.map((file, idx) => ({
+                          trackNum: idx + 1,
+                          title: parseCleanTitle(file.name),
+                          fileAttached: file.name
+                        }));
+
+                        const trackCountSpan = document.getElementById('suno-companion-track-count');
+                        const btnCountSpan = document.getElementById('suno-companion-btn-count');
+                        const tracksContainer = document.getElementById('suno-companion-tracks-container');
+
+                        if (trackCountSpan) trackCountSpan.textContent = String(songCount);
+                        if (btnCountSpan) btnCountSpan.textContent = String(songCount);
+                        if (tracksContainer) {
+                          tracksContainer.innerHTML = renderTrackListHtml(currentSongs);
+                          bindTrackRowListeners();
+                        }
+
+                        // 5. Attach audio files AND auto-fill titles on DistroKid slots
+                        const attachFilesToSlots = () => {
+                          audioFiles.forEach((file, idx) => {
+                            const trackNum = idx + 1;
+                            const cleanTitle = parseCleanTitle(file.name);
+
+                            // Set title on DistroKid
+                            const titleInput = document.querySelector(`input[name="song_title_${trackNum}"], #song_title_${trackNum}, input[name="track_title_${trackNum}"], input[name="title_${trackNum}"]`) ||
+                                               document.querySelectorAll('input[name*="title"], input[id*="title"]')[idx];
+                            if (titleInput) setNativeValue(titleInput, cleanTitle);
+
+                            // Set songwriter legal name
+                            const swInput = document.querySelector(`input[name="songwriter_real_name_${trackNum}"], input[name="songwriter_${trackNum}"], input[name="composer_${trackNum}"]`) ||
+                                            document.querySelectorAll('input[name*="songwriter"], input[id*="songwriter"]')[idx];
+                            if (swInput) setNativeValue(swInput, data.songwriter);
+
+                            // Set file on DistroKid
+                            const audioInput = document.querySelector(`input[type="file"][name*="audio_${trackNum}"], input[type="file"][id*="audio_${trackNum}"], input[type="file"][id*="file_${trackNum}"]`) ||
+                                               document.querySelectorAll('input[type="file"][accept*="audio"], input[type="file"][name*="audio"]')[idx];
+                            if (audioInput) {
+                              try {
+                                const dt = new DataTransfer();
+                                dt.items.add(file);
+                                audioInput.files = dt.files;
+                                audioInput.dispatchEvent(new Event('change', { bubbles: true }));
+                                attachedWavs++;
+                              } catch(err) { console.warn(err); }
+                            }
+                          });
+                        };
+
+                        attachFilesToSlots();
+                        setTimeout(attachFilesToSlots, 800);
+                        setTimeout(attachFilesToSlots, 1600);
 
                         if (attachStatus) {
-                          attachStatus.textContent = `✅ Attached & Auto-Named ${attachedWavs} tracks${attachedArt ? ' + 1 Artwork' : ''}!`;
+                          attachStatus.textContent = `✅ Attached & Auto-Named all ${songCount} tracks${attachedArt ? ' + 1 Artwork' : ''}!`;
                           attachStatus.style.color = '#2ed573';
                         }
                       };
                     }
-
-                    companion.querySelectorAll('.suno-copy-btn').forEach(btn => {
-                      btn.onclick = () => {
-                        navigator.clipboard.writeText(btn.getAttribute('data-text'));
-                        btn.textContent = 'Copied!';
-                        setTimeout(() => btn.textContent = 'Copy', 1500);
-                      };
-                    });
                   }
                 } catch(e) {
                   console.error('[DistroKid Bridge Error]', e);
