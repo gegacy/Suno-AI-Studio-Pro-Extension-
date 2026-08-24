@@ -87,6 +87,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const distroPick5Btn = document.getElementById('distro-pick-5-btn');
   const distroPick10Btn = document.getElementById('distro-pick-10-btn');
   const distroClearBtn = document.getElementById('distro-clear-btn');
+  const distroSkipDuplicatesCb = document.getElementById('distro-skip-duplicates-cb');
+  const distroResetHistoryBtn = document.getElementById('distro-reset-history-btn');
   const distroLaunchBtn = document.getElementById('distro-launch-btn');
   const distroLaunchCount = document.getElementById('distro-launch-count');
   const distroExportPkgBtn = document.getElementById('distro-export-pkg-btn');
@@ -95,6 +97,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let localFolderFiles = { wavs: [], arts: [] };
   let activeDistroSelectedUuids = new Set();
   let customDistroTitlesMap = new Map(); // uuid -> custom title
+  let uploadedDistroSongsMap = new Map(); // uuid or cleanTitle -> { title, artist, album, date }
 
   // Filter tab buttons
   const tabAll = document.getElementById('tab-all');
@@ -3503,6 +3506,13 @@ document.addEventListener('DOMContentLoaded', () => {
           if (Array.isArray(items.suno_favorite_ids)) {
             favoriteUuidSet = new Set(items.suno_favorite_ids);
           }
+          if (Array.isArray(items.suno_uploaded_distro_history)) {
+            uploadedDistroSongsMap.clear();
+            items.suno_uploaded_distro_history.forEach(item => {
+              if (item.uuid) uploadedDistroSongsMap.set(item.uuid, item);
+              if (item.cleanTitle) uploadedDistroSongsMap.set(item.cleanTitle.toLowerCase(), item);
+            });
+          }
         } catch (err) {}
         resolve();
       });
@@ -3757,6 +3767,45 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // 🛡️ Recognize Uploaded Songs (Non-Duplicate Smart Engine)
+  function isSongAlreadyUploaded(track) {
+    if (!track) return false;
+    if (track.uuid && uploadedDistroSongsMap.has(track.uuid)) return true;
+    const cleanT = cleanTrackTitle(track.title || track.name || '').toLowerCase();
+    if (cleanT && uploadedDistroSongsMap.has(cleanT)) return true;
+    return false;
+  }
+
+  function markSongsAsUploaded(tracks, album, artist) {
+    chrome.storage.local.get(['suno_uploaded_distro_history'], (res) => {
+      let history = res.suno_uploaded_distro_history || [];
+      tracks.forEach(t => {
+        const cleanT = cleanTrackTitle(t.title || t.name || '');
+        const record = {
+          uuid: t.uuid || '',
+          title: t.title || '',
+          cleanTitle: cleanT,
+          album: album || 'Studio Release',
+          artist: artist || 'LO',
+          uploadedAt: Date.now()
+        };
+        history.push(record);
+        if (t.uuid) uploadedDistroSongsMap.set(t.uuid, record);
+        if (cleanT) uploadedDistroSongsMap.set(cleanT.toLowerCase(), record);
+      });
+      const seen = new Set();
+      const deduped = history.filter(item => {
+        const key = item.uuid || item.cleanTitle.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      chrome.storage.local.set({ suno_uploaded_distro_history: deduped }, () => {
+        renderDistroSongPicker();
+      });
+    });
+  }
+
   function renderDistroSongPicker() {
     if (!distroSongsChecklist) return;
 
@@ -3766,22 +3815,35 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    // Auto-select all scanned workspace tracks by default
+    const skipDupes = distroSkipDuplicatesCb ? distroSkipDuplicatesCb.checked : true;
+
+    // Auto-select unreleased / non-duplicate tracks by default
     if (activeDistroSelectedUuids.size === 0 && detectedTracks.length > 0) {
-      detectedTracks.forEach(t => activeDistroSelectedUuids.add(t.uuid));
+      const unreleased = detectedTracks.filter(t => !isSongAlreadyUploaded(t));
+      if (skipDupes && unreleased.length > 0) {
+        unreleased.forEach(t => activeDistroSelectedUuids.add(t.uuid));
+      } else {
+        detectedTracks.forEach(t => activeDistroSelectedUuids.add(t.uuid));
+      }
     }
 
     distroSongsChecklist.innerHTML = '';
     detectedTracks.forEach((t, idx) => {
       const isSelected = activeDistroSelectedUuids.has(t.uuid);
+      const isUploaded = isSongAlreadyUploaded(t);
       const cleanT = cleanTrackTitle(t.title);
       const item = document.createElement('div');
-      item.className = `distro-song-item ${isSelected ? 'selected' : ''}`;
+      item.className = `distro-song-item ${isSelected ? 'selected' : ''} ${isUploaded ? 'uploaded' : ''}`;
+      if (isUploaded) {
+        item.style.opacity = isSelected ? '1' : '0.75';
+      }
+
       item.innerHTML = `
         <label style="display: flex; align-items: center; gap: 6px; flex: 1; cursor: pointer; overflow: hidden;">
           <input type="checkbox" class="distro-song-cb" data-uuid="${t.uuid}" ${isSelected ? 'checked' : ''}>
           <span style="font-weight: 700; color: #2ed573; font-size: 9.5px;">#${idx + 1}</span>
           <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #f4e9dc; font-size: 10.5px;" title="${cleanT}">${cleanT}</span>
+          ${isUploaded ? `<span class="distro-uploaded-badge" style="background: rgba(46, 213, 115, 0.15); color: #2ed573; border: 1px solid #2ed573; border-radius: 3px; font-size: 8px; padding: 0 4px; font-weight: bold; flex-shrink: 0;" title="Previously released / uploaded">✅ Released</span>` : ''}
         </label>
         <div style="display: flex; align-items: center; gap: 6px;">
           ${t.duration ? `<span style="font-size: 9px; color: #a4b0be;">${Math.floor(t.duration / 60)}:${String(Math.floor(t.duration % 60)).padStart(2, '0')}</span>` : ''}
@@ -3833,23 +3895,33 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Quick Song Pick Toolbar Buttons
+  // Quick Song Pick Toolbar Buttons (Smart Non-Duplicate Filtering)
   if (distroPickAllBtn) {
     distroPickAllBtn.addEventListener('click', () => {
-      detectedTracks.forEach(t => activeDistroSelectedUuids.add(t.uuid));
+      const skipDupes = distroSkipDuplicatesCb && distroSkipDuplicatesCb.checked;
+      const pool = skipDupes ? detectedTracks.filter(t => !isSongAlreadyUploaded(t)) : detectedTracks;
+      const targetPool = pool.length > 0 ? pool : detectedTracks;
+      activeDistroSelectedUuids.clear();
+      targetPool.forEach(t => activeDistroSelectedUuids.add(t.uuid));
       renderDistroSongPicker();
-      setStatus(`⚡ Selected all ${detectedTracks.length} tracks for release!`, 'success');
+      setStatus(`⚡ Selected ${targetPool.length} unreleased tracks for release!`, 'success');
     });
   }
 
   if (distroPickFavBtn) {
     distroPickFavBtn.addEventListener('click', () => {
+      const skipDupes = distroSkipDuplicatesCb && distroSkipDuplicatesCb.checked;
       activeDistroSelectedUuids.clear();
       detectedTracks.forEach(t => {
-        if (favoriteUuidSet.has(t.uuid)) activeDistroSelectedUuids.add(t.uuid);
+        if (favoriteUuidSet.has(t.uuid)) {
+          if (!skipDupes || !isSongAlreadyUploaded(t)) {
+            activeDistroSelectedUuids.add(t.uuid);
+          }
+        }
       });
       if (activeDistroSelectedUuids.size === 0 && detectedTracks.length > 0) {
-        detectedTracks.slice(0, 5).forEach(t => activeDistroSelectedUuids.add(t.uuid));
+        const pool = skipDupes ? detectedTracks.filter(t => !isSongAlreadyUploaded(t)) : detectedTracks;
+        (pool.length > 0 ? pool : detectedTracks).slice(0, 5).forEach(t => activeDistroSelectedUuids.add(t.uuid));
       }
       renderDistroSongPicker();
       setStatus(`⭐ Selected ${activeDistroSelectedUuids.size} favorite track(s) for release!`, 'success');
@@ -3858,19 +3930,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (distroPick5Btn) {
     distroPick5Btn.addEventListener('click', () => {
+      const skipDupes = distroSkipDuplicatesCb && distroSkipDuplicatesCb.checked;
+      const pool = skipDupes ? detectedTracks.filter(t => !isSongAlreadyUploaded(t)) : detectedTracks;
+      const targetPool = pool.length > 0 ? pool : detectedTracks;
       activeDistroSelectedUuids.clear();
-      detectedTracks.slice(0, 5).forEach(t => activeDistroSelectedUuids.add(t.uuid));
+      targetPool.slice(0, 5).forEach(t => activeDistroSelectedUuids.add(t.uuid));
       renderDistroSongPicker();
-      setStatus(`💿 Selected Top 5 EP tracks!`, 'success');
+      setStatus(`💿 Selected Top 5 EP tracks (Non-Duplicate)!`, 'success');
     });
   }
 
   if (distroPick10Btn) {
     distroPick10Btn.addEventListener('click', () => {
+      const skipDupes = distroSkipDuplicatesCb && distroSkipDuplicatesCb.checked;
+      const pool = skipDupes ? detectedTracks.filter(t => !isSongAlreadyUploaded(t)) : detectedTracks;
+      const targetPool = pool.length > 0 ? pool : detectedTracks;
       activeDistroSelectedUuids.clear();
-      detectedTracks.slice(0, 10).forEach(t => activeDistroSelectedUuids.add(t.uuid));
+      targetPool.slice(0, 10).forEach(t => activeDistroSelectedUuids.add(t.uuid));
       renderDistroSongPicker();
-      setStatus(`🔥 Selected Top 10 Studio LP tracks!`, 'success');
+      setStatus(`🔥 Selected Top 10 Studio LP tracks (Non-Duplicate)!`, 'success');
     });
   }
 
@@ -3880,6 +3958,24 @@ document.addEventListener('DOMContentLoaded', () => {
       customDistroTitlesMap.clear();
       renderDistroSongPicker();
       setStatus(`Cleared song selection.`, 'info');
+    });
+  }
+
+  if (distroSkipDuplicatesCb) {
+    distroSkipDuplicatesCb.addEventListener('change', () => {
+      activeDistroSelectedUuids.clear();
+      renderDistroSongPicker();
+      setStatus(distroSkipDuplicatesCb.checked ? '🛡️ Non-Duplicate Mode: Active (Skipping already released songs)' : 'Non-Duplicate Mode: Off (Showing all)', 'info');
+    });
+  }
+
+  if (distroResetHistoryBtn) {
+    distroResetHistoryBtn.addEventListener('click', () => {
+      uploadedDistroSongsMap.clear();
+      chrome.storage.local.remove(['suno_uploaded_distro_history'], () => {
+        renderDistroSongPicker();
+        setStatus('🔄 Release history tags reset! All songs ready for distribution.', 'success');
+      });
     });
   }
 
@@ -3942,6 +4038,9 @@ document.addEventListener('DOMContentLoaded', () => {
         { title: 'Track 02', uuid: 'custom-02' }
       ];
     }
+
+    // 🛡️ Record tracks as uploaded to prevent duplicate uploads in future releases
+    markSongsAsUploaded(activeTracks, album, artist);
 
     // Collect final auto-formatted multiple track names
     let finalTitles = [];
@@ -4413,6 +4512,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let tracks = getActiveDistroTracks();
     if (tracks.length === 0) tracks = detectedTracks;
+
+    // 🛡️ Record tracks as uploaded
+    markSongsAsUploaded(tracks, album, artist);
 
     // Generate Standardized metadata.csv for DSP Distributors (DistroKid / TuneCore / CD Baby)
     let csvContent = 'Track Number,Track Title,Artist Name,Album Title,Primary Genre,Songwriter Legal Name,Explicit (Yes/No),ISRC,Duration (Sec),Audio URL\n';
