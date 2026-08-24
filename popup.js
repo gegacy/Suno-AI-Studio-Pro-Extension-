@@ -4121,6 +4121,65 @@ document.addEventListener('DOMContentLoaded', () => {
                     element.dispatchEvent(new Event('change', { bubbles: true }));
                   };
 
+                  // 🎯 Dedicated Precision Selectors for DistroKid Song Inputs (Strictly excludes Album Title)
+                  const getSongTitleInput = (trackNum, idx) => {
+                    let el = document.querySelector(
+                      `#song_title_${trackNum}, input[name="song_title_${trackNum}"], ` +
+                      `#track_title_${trackNum}, input[name="track_title_${trackNum}"], ` +
+                      `#title_${trackNum}, input[name="title_${trackNum}"], ` +
+                      `input[name*="song_title_${trackNum}"], input[id*="song_title_${trackNum}"]`
+                    );
+                    if (el) return el;
+
+                    const songInputs = Array.from(document.querySelectorAll('input[type="text"], input:not([type])')).filter(inp => {
+                      const n = (inp.name || '').toLowerCase();
+                      const id = (inp.id || '').toLowerCase();
+                      const p = (inp.placeholder || '').toLowerCase();
+                      const isAlbum = n.includes('album') || n.includes('release') || id.includes('album') || id.includes('release') || p.includes('album') || p.includes('release');
+                      if (isAlbum) return false;
+                      return n.includes('title') || id.includes('title') || p.includes('song title') || p.includes('track title');
+                    });
+
+                    return songInputs[idx] || null;
+                  };
+
+                  const getSongwriterInput = (trackNum, idx) => {
+                    let el = document.querySelector(
+                      `input[name="songwriter_real_name_${trackNum}"], input[name="songwriter_${trackNum}"], ` +
+                      `input[name="composer_${trackNum}"], input[id*="songwriter_${trackNum}"]`
+                    );
+                    if (el) return el;
+
+                    const swInputs = Array.from(document.querySelectorAll('input[type="text"], input:not([type])')).filter(inp => {
+                      const n = (inp.name || '').toLowerCase();
+                      const id = (inp.id || '').toLowerCase();
+                      const p = (inp.placeholder || '').toLowerCase();
+                      return n.includes('songwriter') || id.includes('songwriter') || p.includes('songwriter') || p.includes('composer');
+                    });
+
+                    return swInputs[idx] || null;
+                  };
+
+                  const getAudioFileInput = (trackNum, idx) => {
+                    let el = document.querySelector(
+                      `input[type="file"][name="audio_${trackNum}"], input[type="file"]#audio_${trackNum}, ` +
+                      `input[type="file"][name*="audio_${trackNum}"], input[type="file"][id*="audio_${trackNum}"], ` +
+                      `input[type="file"][name*="file_${trackNum}"], input[type="file"][id*="file_${trackNum}"]`
+                    );
+                    if (el) return el;
+
+                    const audioInputs = Array.from(document.querySelectorAll('input[type="file"]')).filter(inp => {
+                      const n = (inp.name || '').toLowerCase();
+                      const id = (inp.id || '').toLowerCase();
+                      const acc = (inp.accept || '').toLowerCase();
+                      const isArt = n.includes('art') || id.includes('art') || acc.includes('image');
+                      if (isArt) return false;
+                      return acc.includes('audio') || n.includes('audio') || id.includes('audio') || n.includes('file') || id.includes('file');
+                    });
+
+                    return audioInputs[idx] || null;
+                  };
+
                   const fillAllFields = () => {
                     // A. Song Count Dropdown
                     const songCount = data.songs.length;
@@ -4168,14 +4227,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     // F. Multiple Track Titles, Songwriters, Explicit, Featured, & Version Radios
                     data.songs.forEach((song, i) => {
                       const num = i + 1;
-                      // Title
-                      const titleInput = document.querySelector(`input[name="song_title_${num}"], #song_title_${num}, input[name="track_title_${num}"], input[name="title_${num}"]`) ||
-                                         document.querySelectorAll('input[name*="title"], input[id*="title"]')[i];
+                      // Title (Accurate, non-shifted!)
+                      const titleInput = getSongTitleInput(num, i);
                       if (titleInput) setNativeValue(titleInput, song.title);
 
                       // Songwriter legal name
-                      const swInput = document.querySelector(`input[name="songwriter_real_name_${num}"], input[name="songwriter_${num}"], input[name="composer_${num}"]`) ||
-                                      document.querySelectorAll('input[name*="songwriter"], input[id*="songwriter"]')[i];
+                      const swInput = getSongwriterInput(num, i);
                       if (swInput) setNativeValue(swInput, data.songwriter);
 
                       // Featured Artist: "No, don't show any other artists in song title"
@@ -4256,16 +4313,24 @@ document.addEventListener('DOMContentLoaded', () => {
                       return name || 'Track';
                     };
 
-                    // Detect live artist on DistroKid DOM (e.g. Avren Cole)
+                    // Detect live artist on DistroKid DOM (Strictly excludes billing / credit card info)
                     let liveArtist = data.artist || 'Avren Cole';
-                    const changeEls = Array.from(document.querySelectorAll('a, button, span, div')).filter(e => e.textContent.trim().toLowerCase() === '(change)' || e.textContent.trim().toLowerCase() === 'change');
-                    for (const ch of changeEls) {
-                      const p = ch.parentElement;
-                      if (p) {
-                        const txt = p.textContent.replace(/\(?change\)?/gi, '').trim();
-                        if (txt && txt.length > 1 && txt.length < 50 && !txt.toLowerCase().includes('artist/band')) {
-                          liveArtist = txt;
-                          break;
+                    const invalidKeywords = ['billed', 'card', 'ending', 'plan', 'payment', 'subscription', 'upgrade'];
+                    const artistHeading = Array.from(document.querySelectorAll('h1,h2,h3,h4,div,span,label,p')).find(e => {
+                      const t = e.textContent.trim().toLowerCase();
+                      return t === 'artist/band name' || t.startsWith('artist/band name');
+                    });
+                    if (artistHeading) {
+                      const parentSec = artistHeading.closest('div, section, tr') || artistHeading.parentElement;
+                      if (parentSec) {
+                        const inp = parentSec.querySelector('select, input');
+                        if (inp && inp.value && inp.value.trim().length > 0) {
+                          liveArtist = inp.value.trim();
+                        } else {
+                          const raw = parentSec.textContent.replace(/artist\/band name/gi, '').replace(/\(?change\)?/gi, '').trim();
+                          if (raw && raw.length > 1 && raw.length < 50 && !invalidKeywords.some(k => raw.toLowerCase().includes(k))) {
+                            liveArtist = raw;
+                          }
                         }
                       }
                     }
@@ -4324,7 +4389,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                     const bindTrackRowListeners = () => {
                       companion.querySelectorAll('.suno-manual-pick-btn').forEach(btn => {
-                        const trackNum = btn.getAttribute('data-track');
+                        const trackNum = parseInt(btn.getAttribute('data-track'));
                         const fileInput = companion.querySelector(`.suno-manual-track-input[data-track="${trackNum}"]`);
                         if (btn && fileInput) {
                           btn.onclick = () => fileInput.click();
@@ -4334,12 +4399,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
                             const cleanTitle = parseCleanTitle(file.name);
                             
-                            const titleInput = document.querySelector(`input[name="song_title_${trackNum}"], #song_title_${trackNum}, input[name="track_title_${trackNum}"], input[name="title_${trackNum}"]`) ||
-                                               document.querySelectorAll('input[name*="title"], input[id*="title"]')[trackNum - 1];
+                            // Accurate title input match (trackNum - 1)
+                            const titleInput = getSongTitleInput(trackNum, trackNum - 1);
                             if (titleInput) setNativeValue(titleInput, cleanTitle);
 
-                            const audioInput = document.querySelector(`input[type="file"][name*="audio_${trackNum}"], input[type="file"][id*="audio_${trackNum}"], input[type="file"][id*="file_${trackNum}"]`) ||
-                                               document.querySelectorAll('input[type="file"][accept*="audio"], input[type="file"][name*="audio"]')[trackNum - 1];
+                            // Accurate audio file input match
+                            const audioInput = getAudioFileInput(trackNum, trackNum - 1);
                             if (audioInput) {
                               try {
                                 const dt = new DataTransfer();
@@ -4440,25 +4505,22 @@ document.addEventListener('DOMContentLoaded', () => {
                           bindTrackRowListeners();
                         }
 
-                        // 5. Attach audio files AND auto-fill titles on DistroKid slots
+                        // 5. Attach audio files AND auto-fill titles on DistroKid slots accurately!
                         const attachFilesToSlots = () => {
                           audioFiles.forEach((file, idx) => {
                             const trackNum = idx + 1;
                             const cleanTitle = parseCleanTitle(file.name);
 
-                            // Set title on DistroKid
-                            const titleInput = document.querySelector(`input[name="song_title_${trackNum}"], #song_title_${trackNum}, input[name="track_title_${trackNum}"], input[name="title_${trackNum}"]`) ||
-                                               document.querySelectorAll('input[name*="title"], input[id*="title"]')[idx];
+                            // Set title on DistroKid (with exact slot matching)
+                            const titleInput = getSongTitleInput(trackNum, idx);
                             if (titleInput) setNativeValue(titleInput, cleanTitle);
 
                             // Set songwriter legal name
-                            const swInput = document.querySelector(`input[name="songwriter_real_name_${trackNum}"], input[name="songwriter_${trackNum}"], input[name="composer_${trackNum}"]`) ||
-                                            document.querySelectorAll('input[name*="songwriter"], input[id*="songwriter"]')[idx];
+                            const swInput = getSongwriterInput(trackNum, idx);
                             if (swInput) setNativeValue(swInput, data.songwriter);
 
                             // Set file on DistroKid
-                            const audioInput = document.querySelector(`input[type="file"][name*="audio_${trackNum}"], input[type="file"][id*="audio_${trackNum}"], input[type="file"][id*="file_${trackNum}"]`) ||
-                                               document.querySelectorAll('input[type="file"][accept*="audio"], input[type="file"][name*="audio"]')[idx];
+                            const audioInput = getAudioFileInput(trackNum, idx);
                             if (audioInput) {
                               try {
                                 const dt = new DataTransfer();
@@ -4675,40 +4737,42 @@ document.addEventListener('DOMContentLoaded', () => {
         chrome.scripting.executeScript({
           target: { tabId: targetTab.id },
           func: () => {
+            const invalidKeywords = ['billed', 'card', 'ending', 'plan', 'payment', 'subscription', 'upgrade', 'artist/band'];
+
             // Pattern 1: Direct input or select element
             const el = document.querySelector('select[name="artist_name"], #artist_name, input[name="artist_name"], input[placeholder*="Artist" i]');
             if (el && el.value && el.value.trim().length > 0) {
               const val = (el.selectedOptions && el.selectedOptions[0]?.text) || el.value;
-              if (val && val.trim().length > 0) return val.trim();
+              if (val && val.trim().length > 0 && !invalidKeywords.some(k => val.toLowerCase().includes(k))) return val.trim();
             }
 
-            // Pattern 2: Text node next to "(change)" or "change" link
-            const changeEls = Array.from(document.querySelectorAll('a, button, span, div')).filter(e => {
-              const t = e.textContent.trim().toLowerCase();
-              return t === '(change)' || t === 'change';
-            });
-            for (const ch of changeEls) {
-              const p = ch.parentElement;
-              if (p) {
-                const txt = p.textContent.replace(/\(?change\)?/gi, '').trim();
-                if (txt && txt.length > 1 && txt.length < 50 && !txt.toLowerCase().includes('artist/band')) {
-                  return txt;
-                }
-              }
-            }
-
-            // Pattern 3: Spotify / Apple verification banner text: "appear in Spotify alongside your other Avren Cole release(s)"
+            // Pattern 2: Spotify / Apple verification banner text: "appear in Spotify alongside your other Avren Cole release(s)"
             const allSpans = document.querySelectorAll('p, div, span, label, h1, h2, h3, h4');
             for (const sp of allSpans) {
               const m = sp.textContent.match(/alongside your other\s+([^.]+?)\s+release/i);
-              if (m && m[1]) return m[1].trim();
+              if (m && m[1]) {
+                const found = m[1].trim();
+                if (found && !invalidKeywords.some(k => found.toLowerCase().includes(k))) return found;
+              }
             }
 
-            // Pattern 4: Check for header artist badge or text inside artist row
-            const artistHeaders = Array.from(document.querySelectorAll('div, section, tr')).filter(e => e.textContent.includes('Artist/band name'));
-            for (const row of artistHeaders) {
-              const cleaned = row.textContent.replace(/Artist\/band name/gi, '').replace(/\(?change\)?/gi, '').trim();
-              if (cleaned && cleaned.length > 1 && cleaned.length < 40) return cleaned;
+            // Pattern 3: Header artist badge or text inside artist row
+            const artistHeading = Array.from(document.querySelectorAll('h1,h2,h3,h4,div,span,label,p')).find(e => {
+              const t = e.textContent.trim().toLowerCase();
+              return t === 'artist/band name' || t.startsWith('artist/band name');
+            });
+            if (artistHeading) {
+              const parentSec = artistHeading.closest('div, section, tr') || artistHeading.parentElement;
+              if (parentSec) {
+                const inp = parentSec.querySelector('select, input');
+                if (inp && inp.value && inp.value.trim().length > 0) {
+                  return inp.value.trim();
+                }
+                const raw = parentSec.textContent.replace(/artist\/band name/gi, '').replace(/\(?change\)?/gi, '').trim();
+                if (raw && raw.length > 1 && raw.length < 50 && !invalidKeywords.some(k => raw.toLowerCase().includes(k))) {
+                  return raw;
+                }
+              }
             }
 
             return '';
