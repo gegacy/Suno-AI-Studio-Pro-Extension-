@@ -66,6 +66,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // 🚀 1-Click Music Distribution (DistroKid) Elements
+  const distroDrawer = document.getElementById('distro-drawer');
   const distroArtistName = document.getElementById('distro-artist-name');
   const distroAlbumTitle = document.getElementById('distro-album-title');
   const distroPrimaryGenre = document.getElementById('distro-primary-genre');
@@ -3894,14 +3895,9 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    // Initialize selection if empty
-    if (activeDistroSelectedUuids.size === 0) {
-      detectedTracks.forEach(t => {
-        if (t.selected !== false) activeDistroSelectedUuids.add(t.uuid);
-      });
-      if (activeDistroSelectedUuids.size === 0 && detectedTracks.length > 0) {
-        detectedTracks.slice(0, 10).forEach(t => activeDistroSelectedUuids.add(t.uuid));
-      }
+    // Auto-select all scanned workspace tracks by default
+    if (activeDistroSelectedUuids.size === 0 && detectedTracks.length > 0) {
+      detectedTracks.forEach(t => activeDistroSelectedUuids.add(t.uuid));
     }
 
     distroSongsChecklist.innerHTML = '';
@@ -4402,6 +4398,15 @@ document.addEventListener('DOMContentLoaded', () => {
       updateFolderMatchStatus();
       renderDistroSongPicker();
       setStatus(`📁 Selected ${localFolderFiles.wavs.length} audio tracks from Suno_Studio/ ready for DistroKid!`, 'success');
+    });
+  }
+
+  // 🚀 Live Render on Drawer Expansion
+  if (distroDrawer) {
+    distroDrawer.addEventListener('toggle', () => {
+      if (distroDrawer.open) {
+        renderDistroSongPicker();
+      }
     });
   }
 
