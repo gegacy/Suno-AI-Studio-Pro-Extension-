@@ -4034,16 +4034,74 @@ document.addEventListener('DOMContentLoaded', () => {
                       }
                     }
 
-                    // E. Multiple Track Titles & Songwriter Credits (Auto-named!)
+                    // E. "Has this album been previously released?" -> Auto-select NO
+                    document.querySelectorAll('input[type="radio"]').forEach(r => {
+                      const name = (r.name || '').toLowerCase();
+                      const val = (r.value || '').toLowerCase();
+                      if ((name.includes('previously') || name.includes('released')) && (val === 'no' || val === '0' || val === 'false')) {
+                        r.checked = true;
+                        r.dispatchEvent(new Event('change', { bubbles: true }));
+                      }
+                    });
+
+                    // F. Multiple Track Titles, Songwriters, Explicit, Featured, & Version Radios
                     data.songs.forEach((song, i) => {
                       const num = i + 1;
+                      // Title
                       const titleInput = document.querySelector(`input[name="song_title_${num}"], #song_title_${num}, input[name="track_title_${num}"], input[name="title_${num}"]`) ||
                                          document.querySelectorAll('input[name*="title"], input[id*="title"]')[i];
                       if (titleInput) setNativeValue(titleInput, song.title);
 
+                      // Songwriter legal name
                       const swInput = document.querySelector(`input[name="songwriter_real_name_${num}"], input[name="songwriter_${num}"], input[name="composer_${num}"]`) ||
                                       document.querySelectorAll('input[name*="songwriter"], input[id*="songwriter"]')[i];
                       if (swInput) setNativeValue(swInput, data.songwriter);
+
+                      // Featured Artist: "No, don't show any other artists in song title"
+                      document.querySelectorAll(`input[name*="featured_${num}" i], input[name*="feat_${num}" i], input[id*="featured_${num}" i]`).forEach(r => {
+                        if (r.value.toLowerCase().includes('no') || r.value === '0') {
+                          r.checked = true;
+                          r.dispatchEvent(new Event('change', { bubbles: true }));
+                        }
+                      });
+
+                      // Version Info: "No, this is the normal version"
+                      document.querySelectorAll(`input[name*="version_${num}" i], input[id*="version_${num}" i]`).forEach(r => {
+                        if (r.value.toLowerCase().includes('no') || r.value === '0' || r.value.toLowerCase().includes('normal')) {
+                          r.checked = true;
+                          r.dispatchEvent(new Event('change', { bubbles: true }));
+                        }
+                      });
+
+                      // Songwriter Type: "I wrote this song, or manage the songwriter" / "Music & Lyrics"
+                      document.querySelectorAll(`input[name*="songwriter_slug_${num}" i], input[name*="songwriter_type_${num}" i]`).forEach(r => {
+                        if (r.value.toLowerCase().includes('original') || r.value.toLowerCase().includes('music') || r.value === 'lyrics_and_music') {
+                          r.checked = true;
+                          r.dispatchEvent(new Event('change', { bubbles: true }));
+                        }
+                      });
+
+                      // Explicit lyrics radio
+                      document.querySelectorAll(`input[name*="explicit_${num}" i]`).forEach(r => {
+                        if (data.isExplicit && (r.value === 'yes' || r.value === '1')) {
+                          r.checked = true;
+                          r.dispatchEvent(new Event('change', { bubbles: true }));
+                        } else if (!data.isExplicit && (r.value === 'no' || r.value === '0')) {
+                          r.checked = true;
+                          r.dispatchEvent(new Event('change', { bubbles: true }));
+                        }
+                      });
+                    });
+
+                    // G. Mandatory Agreement Checkboxes (Bottom of DistroKid)
+                    document.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+                      const id = (cb.id || '').toLowerCase();
+                      const name = (cb.name || '').toLowerCase();
+                      if (id.includes('youtube') || id.includes('terms') || id.includes('agreement') || id.includes('rights') || id.includes('authorize') ||
+                          name.includes('youtube') || name.includes('terms') || name.includes('agreement') || name.includes('rights') || name.includes('authorize')) {
+                        cb.checked = true;
+                        cb.dispatchEvent(new Event('change', { bubbles: true }));
+                      }
                     });
                   };
 
@@ -4426,20 +4484,39 @@ document.addEventListener('DOMContentLoaded', () => {
         chrome.scripting.executeScript({
           target: { tabId: tabs[0].id },
           func: () => {
+            // Pattern 1: Direct input or select element
             const el = document.querySelector('select[name="artist_name"], #artist_name, input[name="artist_name"], input[placeholder*="Artist" i]');
-            if (el) {
+            if (el && el.value) {
               return el.value || (el.selectedOptions && el.selectedOptions[0]?.text) || '';
+            }
+            // Pattern 2: Text node next to "(change)" link in Artist section
+            const changeEls = Array.from(document.querySelectorAll('a, button, span, div')).filter(e => e.textContent.trim().toLowerCase() === '(change)' || e.textContent.trim().toLowerCase() === 'change');
+            for (const ch of changeEls) {
+              const p = ch.parentElement;
+              if (p) {
+                const txt = p.textContent.replace(/\(?change\)?/gi, '').trim();
+                if (txt && txt.length > 1 && txt.length < 50 && !txt.toLowerCase().includes('artist/band')) {
+                  return txt;
+                }
+              }
+            }
+            // Pattern 3: Spotify / Apple banner text: "appear in Spotify alongside your other Avren Cole release(s)"
+            const allSpans = document.querySelectorAll('p, div, span, label');
+            for (const sp of allSpans) {
+              const m = sp.textContent.match(/alongside your other\s+([^.]+?)\s+release/i);
+              if (m && m[1]) return m[1].trim();
             }
             return '';
           }
         }, (res) => {
           if (res && res[0] && res[0].result && distroArtistName) {
             const dkArtist = res[0].result.trim();
-            if (dkArtist && (!distroArtistName.value || distroArtistName.value === 'LO')) {
+            if (dkArtist) {
               distroArtistName.value = dkArtist;
-              if (customArtistInput && (!customArtistInput.value || customArtistInput.value === 'LO')) {
+              if (customArtistInput) {
                 customArtistInput.value = dkArtist;
               }
+              autoSave('suno_distro_artist', dkArtist);
             }
           }
         });
