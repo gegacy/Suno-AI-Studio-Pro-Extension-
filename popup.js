@@ -3809,8 +3809,29 @@ document.addEventListener('DOMContentLoaded', () => {
   function renderDistroSongPicker() {
     if (!distroSongsChecklist) return;
 
+    // Bridge local folder files if Suno tab hasn't scanned yet
+    if (detectedTracks.length === 0 && localFolderFiles.wavs.length > 0) {
+      detectedTracks = localFolderFiles.wavs.map((f, i) => {
+        let cleanName = f.name.replace(/\.[a-z0-9]+$/i, '')
+                              .replace(/^(?:track\s*)?\d+\s*[-._]\s*/i, '')
+                              .replace(/\bv\d+(\.\d+)?\b/gi, '')
+                              .replace(/\[\s*(inst|instrumental|clean|raw|master)\s*\]/gi, '')
+                              .replace(/\(\s*(inst|instrumental|clean|raw|master)\s*\)/gi, '')
+                              .replace(/[-_]/g, ' ')
+                              .replace(/\s+/g, ' ')
+                              .trim();
+        return {
+          uuid: `local-file-${i + 1}`,
+          title: cleanName || `Track ${i + 1}`,
+          fileName: f.name,
+          duration: 180,
+          selected: true
+        };
+      });
+    }
+
     if (detectedTracks.length === 0) {
-      distroSongsChecklist.innerHTML = '<div style="font-size: 10px; color: #a4b0be; text-align: center; padding: 8px;">Scanning workspace songs...</div>';
+      distroSongsChecklist.innerHTML = '<div style="font-size: 10px; color: #a4b0be; text-align: center; padding: 12px 8px; line-height: 1.5;">⚡ Click your <strong>Suno.com</strong> tab to auto-scan workspace songs,<br>or <strong>📁 Select Local Audio Files</strong> in Section 4 below!</div>';
       updateMultiTrackNamingPreview();
       return;
     }
