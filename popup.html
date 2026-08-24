@@ -145,118 +145,153 @@
         </details>
       </div>
 
-      <!-- 🚀 1-Click Music Distribution (DistroKid / Spotify / Apple Music) -->
+      <!-- 🚀 1-Click Music Distribution & Streaming Release Studio -->
       <div class="distribution-tool-box" style="margin-top: 6px;">
-        <details id="distro-drawer">
-          <summary>🚀 <strong>1-Click Music Distribution (DistroKid & Streaming)</strong></summary>
+        <details id="distro-drawer" class="distro-drawer">
+          <summary class="distro-summary">
+            <span style="display: flex; align-items: center; gap: 6px;">
+              🚀 <strong>1-Click Music Distribution (DistroKid & Streaming)</strong>
+            </span>
+            <span id="distro-summary-badge" class="distro-badge">⚡ Auto-Name Ready</span>
+          </summary>
+          
           <div class="distro-sub-box">
-            <div class="creator-grid-row">
-              <div class="creator-input-group">
-                <label for="distro-artist-name">👤 Artist / Band Name:</label>
-                <input type="text" id="distro-artist-name" class="creator-input" placeholder="Artist Name (e.g. LO)" value="LO">
+            <!-- 📋 Section 1: Release Identity -->
+            <div class="distro-card">
+              <div class="distro-card-title">📋 1. Release Identity & DSP Credits</div>
+              <div class="creator-grid-row">
+                <div class="creator-input-group">
+                  <label for="distro-artist-name">👤 Artist / Band Name:</label>
+                  <input type="text" id="distro-artist-name" class="creator-input" placeholder="Artist Name (e.g. LO)" value="LO">
+                </div>
+                <div class="creator-input-group">
+                  <label for="distro-album-title">💿 Release / Album Title:</label>
+                  <input type="text" id="distro-album-title" class="creator-input" placeholder="Album Title" value="Studio Masterpiece Vol 1">
+                </div>
               </div>
-              <div class="creator-input-group">
-                <label for="distro-album-title">💿 Release / Album Title:</label>
-                <input type="text" id="distro-album-title" class="creator-input" placeholder="Album Title" value="Studio Masterpiece Vol 1">
+
+              <div class="creator-grid-row" style="margin-top: 4px;">
+                <div class="creator-input-group">
+                  <label for="distro-primary-genre">🎵 Primary Genre:</label>
+                  <select id="distro-primary-genre" class="custom-select" style="padding: 4px 6px; font-size: 11px;">
+                    <option value="Pop" selected>Pop</option>
+                    <option value="Rock">Rock / Metal</option>
+                    <option value="Hip-Hop/Rap">Hip-Hop / Rap</option>
+                    <option value="R&B/Soul">R&B / Soul</option>
+                    <option value="Dance/Electronic">Dance / Electronic / House</option>
+                    <option value="Alternative">Alternative / Indie</option>
+                    <option value="Instrumental">Instrumental / Beats</option>
+                    <option value="Soundtrack">Cinematic / Soundtrack</option>
+                    <option value="Lofi">Lofi / Chillhop</option>
+                  </select>
+                </div>
+                <div class="creator-input-group">
+                  <label for="distro-songwriter-name">✍️ Songwriter Legal Name:</label>
+                  <input type="text" id="distro-songwriter-name" class="creator-input" placeholder="First Last (e.g. Seth Jonny)" value="Seth Jonny">
+                </div>
+              </div>
+
+              <div class="creator-grid-row" style="margin-top: 4px;">
+                <div class="creator-input-group">
+                  <label for="distro-explicit-select">🔞 Explicit Lyrics:</label>
+                  <select id="distro-explicit-select" class="custom-select" style="padding: 4px 6px; font-size: 11px;">
+                    <option value="no" selected>No (Clean for all audiences)</option>
+                    <option value="yes">Yes (Explicit Lyrics)</option>
+                  </select>
+                </div>
+                <div class="creator-input-group">
+                  <label for="distro-target-platform">🌐 Target Distributor:</label>
+                  <select id="distro-target-platform" class="custom-select" style="padding: 4px 6px; font-size: 11px;">
+                    <option value="distrokid" selected>DistroKid (Spotify, Apple, TikTok)</option>
+                    <option value="tunecore">TuneCore</option>
+                    <option value="cdbaby">CD Baby</option>
+                    <option value="universal_package">📦 Universal Master ZIP Package</option>
+                  </select>
+                </div>
               </div>
             </div>
 
-            <div class="creator-grid-row">
-              <div class="creator-input-group">
-                <label for="distro-primary-genre">🎵 Primary Genre:</label>
-                <select id="distro-primary-genre" class="custom-select" style="padding: 4px 6px; font-size: 11px;">
-                  <option value="Pop" selected>Pop</option>
-                  <option value="R&B/Soul">R&B / Soul</option>
-                  <option value="Hip-Hop/Rap">Hip-Hop / Rap</option>
-                  <option value="Dance/Electronic">Dance / Electronic</option>
-                  <option value="Rock">Rock</option>
-                  <option value="Alternative">Alternative / Indie</option>
-                  <option value="Instrumental">Instrumental</option>
-                </select>
+            <!-- 🪄 Section 2: Auto Multiple Name While Upload Engine -->
+            <div class="distro-card" style="margin-top: 6px; border-color: rgba(46, 213, 115, 0.4);">
+              <div class="distro-card-title" style="color: #2ed573; display: flex; align-items: center; justify-content: space-between;">
+                <span>🪄 2. Auto Multiple Name While Upload</span>
+                <span style="font-size: 9.5px; color: #a4b0be; font-weight: normal;">Smart Multi-Track Formatter</span>
               </div>
-              <div class="creator-input-group">
-                <label for="distro-songwriter-name">✍️ Songwriter Legal Name:</label>
-                <input type="text" id="distro-songwriter-name" class="creator-input" placeholder="First Last (e.g. Seth Jonny)" value="Seth Jonny">
+
+              <div class="creator-grid-row" style="margin-top: 4px;">
+                <div class="creator-input-group" style="grid-column: span 2;">
+                  <label for="distro-name-template">🏷️ Batch Track Naming Template:</label>
+                  <select id="distro-name-template" class="custom-select" style="padding: 5px 8px; font-size: 11px; font-weight: 600; color: #2ed573;">
+                    <option value="title_only" selected>🏷️ {title} (Clean Standard Title)</option>
+                    <option value="num_title">🔢 {track_num}. {title} (Numbered Track Order: 01. Title)</option>
+                    <option value="artist_title">👤 {artist} - {title} (Artist Prefix: LO - Title)</option>
+                    <option value="title_feat">✨ {title} (feat. {artist}) (Featured Suffix)</option>
+                    <option value="studio_master">⚡ {title} (Studio Master)</option>
+                    <option value="custom_list">✏️ Custom Multi-Line Name List (Manual Paste)</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Multi-Naming Rules & Toggles -->
+              <div style="display: flex; gap: 10px; margin-top: 5px; flex-wrap: wrap;">
+                <label class="custom-checkbox" style="font-size: 10px; color: #f4e9dc; display: flex; align-items: center; gap: 4px; cursor: pointer;">
+                  <input type="checkbox" id="distro-strip-version-cb" checked>
+                  <span>🧹 Auto-strip Suno tags (v3.5, v4, v5, [Inst], hashes)</span>
+                </label>
+                <label class="custom-checkbox" style="font-size: 10px; color: #f4e9dc; display: flex; align-items: center; gap: 4px; cursor: pointer;">
+                  <input type="checkbox" id="distro-title-case-cb" checked>
+                  <span>🔤 Title Case Formatting</span>
+                </label>
+              </div>
+
+              <!-- Live Auto-Generated Multi-Name Preview & Editable List -->
+              <div id="distro-names-preview-container" style="margin-top: 6px;">
+                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
+                  <span style="font-size: 10px; font-weight: 700; color: #e0a96d;">📝 Live Generated Track Names (<span id="distro-names-count">0</span> Tracks to Upload):</span>
+                  <button type="button" id="distro-refresh-names-btn" class="btn-xs" style="background: rgba(46, 213, 115, 0.2); border: 1px solid #2ed573; color: #2ed573; font-size: 9px; padding: 1px 6px; border-radius: 4px; cursor: pointer;">🪄 Refresh Names</button>
+                </div>
+                <div id="distro-names-preview-list" class="distro-names-preview-list">
+                  <div style="font-size: 10px; color: #a4b0be; text-align: center; padding: 6px;">Select songs below to auto-generate multiple upload titles...</div>
+                </div>
+                <!-- Optional Bulk Paste Textarea for Custom Multi-Line Mode -->
+                <textarea id="distro-bulk-names-textarea" class="creator-input" placeholder="Paste multiple song titles (one title per line)..." style="display:none; width: 100%; height: 75px; font-size: 10.5px; margin-top: 4px; resize: vertical; line-height: 1.4;"></textarea>
               </div>
             </div>
 
-            <div class="creator-grid-row">
-              <div class="creator-input-group">
-                <label for="distro-explicit-select">🔞 Explicit Content:</label>
-                <select id="distro-explicit-select" class="custom-select" style="padding: 4px 6px; font-size: 11px;">
-                  <option value="no" selected>No (Clean for all ages)</option>
-                  <option value="yes">Yes (Contains Explicit Lyrics)</option>
-                </select>
-              </div>
-              <div class="creator-input-group">
-                <label for="distro-num-songs">🔢 Number of Songs:</label>
-                <select id="distro-num-songs" class="custom-select" style="padding: 4px 6px; font-size: 11px;">
-                  <option value="auto" selected>Auto (Match Selected Songs)</option>
-                  <option value="1">1 Song (Single)</option>
-                  <option value="2">2 Songs (2-Track Single)</option>
-                  <option value="3">3 Songs</option>
-                  <option value="4">4 Songs</option>
-                  <option value="5">5 Songs (EP)</option>
-                  <option value="6">6 Songs</option>
-                  <option value="7">7 Songs</option>
-                  <option value="8">8 Songs</option>
-                  <option value="9">9 Songs</option>
-                  <option value="10">10 Songs (Standard Album)</option>
-                  <option value="12">12 Songs (Studio LP)</option>
-                  <option value="15">15 Songs</option>
-                  <option value="20">20 Songs (Deluxe Album)</option>
-                  <option value="25">25 Songs</option>
-                  <option value="30">30 Songs</option>
-                  <option value="35">35 Songs (Max DistroKid Album)</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="creator-grid-row" style="margin-top: 2px;">
-              <div class="creator-input-group" style="grid-column: span 2;">
-                <label for="distro-target-platform">🌐 Target Distributor:</label>
-                <select id="distro-target-platform" class="custom-select" style="padding: 4px 6px; font-size: 11px;">
-                  <option value="distrokid" selected>DistroKid (Spotify, Apple, TikTok)</option>
-                  <option value="tunecore">TuneCore</option>
-                  <option value="cdbaby">CD Baby</option>
-                  <option value="universal_package">📦 Universal Master ZIP Package</option>
-                </select>
-              </div>
-            </div>
-
-            <!-- 🎵 Manual Song Picker for Distribution -->
-            <div class="distro-picker-box" style="margin-top: 4px; background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(224, 169, 109, 0.25); border-radius: 6px; padding: 7px 9px;">
+            <!-- 🎵 Section 3: Pick Release Songs -->
+            <div class="distro-card" style="margin-top: 6px;">
               <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-                <span style="font-size: 10.5px; font-weight: 700; color: #e0a96d;">🎵 Pick Release Songs (<span id="distro-pick-count" style="color: #2ed573;">0</span> chosen)</span>
-                <div style="display: flex; gap: 3px;">
-                  <button type="button" id="distro-pick-all-btn" class="btn-xs" style="background: rgba(224, 169, 109, 0.2); border: 1px solid #e0a96d; color: #f4e9dc; font-size: 9px; padding: 1px 5px; border-radius: 4px; cursor: pointer;">All</button>
+                <span style="font-size: 10.5px; font-weight: 700; color: #e0a96d;">🎵 3. Pick Release Songs (<span id="distro-pick-count" style="color: #2ed573;">0</span> chosen)</span>
+                <div style="display: flex; gap: 3px; flex-wrap: wrap;">
+                  <button type="button" id="distro-pick-all-btn" class="btn-xs" style="background: rgba(224, 169, 109, 0.2); border: 1px solid #e0a96d; color: #f4e9dc; font-size: 9px; padding: 1px 5px; border-radius: 4px; cursor: pointer;">⚡ All</button>
                   <button type="button" id="distro-pick-fav-btn" class="btn-xs" style="background: rgba(255, 165, 2, 0.2); border: 1px solid #ffa502; color: #ffa502; font-size: 9px; padding: 1px 5px; border-radius: 4px; cursor: pointer;">⭐ Favs</button>
-                  <button type="button" id="distro-pick-5-btn" class="btn-xs" style="background: rgba(46, 213, 115, 0.2); border: 1px solid #2ed573; color: #2ed573; font-size: 9px; padding: 1px 5px; border-radius: 4px; cursor: pointer;">Top 5</button>
-                  <button type="button" id="distro-pick-10-btn" class="btn-xs" style="background: rgba(112, 161, 255, 0.2); border: 1px solid #70a1ff; color: #70a1ff; font-size: 9px; padding: 1px 5px; border-radius: 4px; cursor: pointer;">Top 10</button>
+                  <button type="button" id="distro-pick-5-btn" class="btn-xs" style="background: rgba(46, 213, 115, 0.2); border: 1px solid #2ed573; color: #2ed573; font-size: 9px; padding: 1px 5px; border-radius: 4px; cursor: pointer;">Top 5 EP</button>
+                  <button type="button" id="distro-pick-10-btn" class="btn-xs" style="background: rgba(112, 161, 255, 0.2); border: 1px solid #70a1ff; color: #70a1ff; font-size: 9px; padding: 1px 5px; border-radius: 4px; cursor: pointer;">Top 10 LP</button>
                   <button type="button" id="distro-clear-btn" class="btn-xs" style="background: rgba(255, 71, 87, 0.2); border: 1px solid #ff4757; color: #ff6b81; font-size: 9px; padding: 1px 5px; border-radius: 4px; cursor: pointer;">Clear</button>
                 </div>
               </div>
-              <div id="distro-songs-checklist" style="max-height: 130px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding-right: 2px;">
-                <div style="font-size: 10px; color: #a4b0be; text-align: center; padding: 6px;">Scanning workspace songs...</div>
+              <div id="distro-songs-checklist" class="distro-songs-checklist">
+                <div style="font-size: 10px; color: #a4b0be; text-align: center; padding: 8px;">Loading workspace tracks...</div>
               </div>
             </div>
 
-            <!-- 📁 Manual Select Downloads/Suno_Studio/ Folder -->
-            <div class="creator-input-group" style="margin-top: 4px;">
-              <label>📁 <strong>Select Local Suno_Studio/ Folder for Upload:</strong></label>
-              <div class="distro-folder-picker" id="distro-folder-dropzone" style="background: rgba(0,0,0,0.4); border: 1px dashed rgba(46, 213, 115, 0.5); border-radius: 6px; padding: 7px 10px; text-align: center; cursor: pointer; transition: all 0.2s ease;">
+            <!-- 📁 Section 4: Local Master Audio & Cover Art Matcher -->
+            <div class="distro-card" style="margin-top: 6px;">
+              <div class="distro-card-title">📁 4. Local Audio & 3000px Artwork Matcher</div>
+              <div class="distro-folder-picker" id="distro-folder-dropzone" style="background: rgba(0,0,0,0.4); border: 1px dashed rgba(46, 213, 115, 0.5); border-radius: 6px; padding: 8px 10px; text-align: center; cursor: pointer; transition: all 0.2s ease; margin-top: 4px;">
                 <input type="file" id="distro-folder-input" webkitdirectory directory multiple style="display:none;">
                 <input type="file" id="distro-files-input" multiple accept="audio/*,image/*" style="display:none;">
                 <div style="font-size: 11px; font-weight: 700; color: #2ed573;">📁 Click to Select <code>Downloads/Suno_Studio/</code> Folder</div>
-                <div id="distro-selected-folder-text" style="font-size: 9.5px; color: #a4b0be; margin-top: 2px;">Auto-matches Cover Art & Mastered WAVs for 1-Click Attachment</div>
+                <div id="distro-selected-folder-text" style="font-size: 9.5px; color: #a4b0be; margin-top: 2px;">Auto-matches 3000px Cover Art & Mastered WAVs for 1-Click Upload Attachment</div>
               </div>
             </div>
 
+            <!-- 🚀 Section 5: Launch & Export Actions -->
             <div class="distro-action-row" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;">
               <button id="distro-launch-btn" class="btn-distro-launch">
-                🚀 1-Click Auto-Fill & Launch DistroKid Upload
+                🚀 1-Click Auto-Fill & Launch DistroKid Upload (<span id="distro-launch-count">0</span> Songs)
               </button>
-              <button id="distro-export-pkg-btn" class="btn-distro-pkg" title="Export standardized 3000px cover art + 24-bit WAVs + metadata.csv">
+              <button id="distro-export-pkg-btn" class="btn-distro-pkg" title="Export standardized 3000px cover art + 24-bit WAVs + DistroKid metadata.csv">
                 📦 Export Distribution Master Bundle (.ZIP)
               </button>
             </div>

@@ -71,8 +71,14 @@ document.addEventListener('DOMContentLoaded', () => {
   const distroPrimaryGenre = document.getElementById('distro-primary-genre');
   const distroSongwriterName = document.getElementById('distro-songwriter-name');
   const distroExplicitSelect = document.getElementById('distro-explicit-select');
-  const distroNumSongs = document.getElementById('distro-num-songs');
   const distroTargetPlatform = document.getElementById('distro-target-platform');
+  const distroNameTemplate = document.getElementById('distro-name-template');
+  const distroStripVersionCb = document.getElementById('distro-strip-version-cb');
+  const distroTitleCaseCb = document.getElementById('distro-title-case-cb');
+  const distroNamesPreviewList = document.getElementById('distro-names-preview-list');
+  const distroNamesCount = document.getElementById('distro-names-count');
+  const distroRefreshNamesBtn = document.getElementById('distro-refresh-names-btn');
+  const distroBulkNamesTextarea = document.getElementById('distro-bulk-names-textarea');
   const distroPickCount = document.getElementById('distro-pick-count');
   const distroSongsChecklist = document.getElementById('distro-songs-checklist');
   const distroPickAllBtn = document.getElementById('distro-pick-all-btn');
@@ -81,10 +87,13 @@ document.addEventListener('DOMContentLoaded', () => {
   const distroPick10Btn = document.getElementById('distro-pick-10-btn');
   const distroClearBtn = document.getElementById('distro-clear-btn');
   const distroLaunchBtn = document.getElementById('distro-launch-btn');
+  const distroLaunchCount = document.getElementById('distro-launch-count');
   const distroExportPkgBtn = document.getElementById('distro-export-pkg-btn');
   const distroStatusBox = document.getElementById('distro-status-box');
   const distroStatusText = document.getElementById('distro-status-text');
   let localFolderFiles = { wavs: [], arts: [] };
+  let activeDistroSelectedUuids = new Set();
+  let customDistroTitlesMap = new Map(); // uuid -> custom title
 
   // Filter tab buttons
   const tabAll = document.getElementById('tab-all');
@@ -3775,6 +3784,277 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // ===== 🪄 AUTO MULTIPLE TRACK NAMING & MUSIC DISTRIBUTION STUDIO =====
+  function cleanTrackTitle(rawTitle) {
+    if (!rawTitle) return 'Untitled Track';
+    let t = String(rawTitle).trim();
+    // Strip Suno version clutter: v3.5, v4, v5, v6, [Instrumental], [Inst], hash IDs
+    if (distroStripVersionCb && distroStripVersionCb.checked) {
+      t = t.replace(/\bv\d+(\.\d+)?\b/gi, '')
+           .replace(/\[\s*(inst|instrumental|clean|raw|master)\s*\]/gi, '')
+           .replace(/\(\s*(inst|instrumental|clean|raw|master)\s*\)/gi, '')
+           .replace(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/gi, '')
+           .replace(/\s+/g, ' ')
+           .trim();
+    }
+    // Title Case formatting
+    if (distroTitleCaseCb && distroTitleCaseCb.checked && t) {
+      t = t.replace(/\w\S*/g, (txt) => txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase());
+    }
+    return t || 'Untitled Track';
+  }
+
+  function getAutoFormattedTitle(track, index, total) {
+    if (!track) return `Track ${index + 1}`;
+    if (customDistroTitlesMap.has(track.uuid) && customDistroTitlesMap.get(track.uuid)) {
+      return customDistroTitlesMap.get(track.uuid);
+    }
+    const cleanT = cleanTrackTitle(track.title || track.name || `Track ${index + 1}`);
+    const artist = (distroArtistName ? distroArtistName.value.trim() : '') || (customArtistInput ? customArtistInput.value.trim() : '') || 'LO';
+    const template = distroNameTemplate ? distroNameTemplate.value : 'title_only';
+    const trNum = String(index + 1).padStart(2, '0');
+
+    switch (template) {
+      case 'num_title':
+        return `${trNum}. ${cleanT}`;
+      case 'artist_title':
+        return `${artist} - ${cleanT}`;
+      case 'title_feat':
+        return `${cleanT} (feat. ${artist})`;
+      case 'studio_master':
+        return `${cleanT} (Studio Master)`;
+      case 'title_only':
+      default:
+        return cleanT;
+    }
+  }
+
+  function getActiveDistroTracks() {
+    if (activeDistroSelectedUuids.size === 0) {
+      const selected = detectedTracks.filter(t => t.selected);
+      return selected.length > 0 ? selected : detectedTracks;
+    }
+    return detectedTracks.filter(t => activeDistroSelectedUuids.has(t.uuid));
+  }
+
+  function updateMultiTrackNamingPreview() {
+    const activeTracks = getActiveDistroTracks();
+    const count = activeTracks.length;
+
+    if (distroNamesCount) distroNamesCount.textContent = String(count);
+    if (distroLaunchCount) distroLaunchCount.textContent = String(count);
+    if (distroPickCount) distroPickCount.textContent = String(count);
+
+    if (!distroNamesPreviewList) return;
+
+    if (distroNameTemplate && distroNameTemplate.value === 'custom_list') {
+      if (distroBulkNamesTextarea) {
+        distroBulkNamesTextarea.style.display = 'block';
+        if (!distroBulkNamesTextarea.value.trim() && activeTracks.length > 0) {
+          distroBulkNamesTextarea.value = activeTracks.map((t, i) => getAutoFormattedTitle(t, i, count)).join('\n');
+        }
+      }
+      distroNamesPreviewList.style.display = 'none';
+      return;
+    } else {
+      if (distroBulkNamesTextarea) distroBulkNamesTextarea.style.display = 'none';
+      distroNamesPreviewList.style.display = 'flex';
+    }
+
+    if (count === 0) {
+      distroNamesPreviewList.innerHTML = '<div style="font-size: 10px; color: #a4b0be; text-align: center; padding: 6px;">Select songs below to auto-generate multiple upload titles...</div>';
+      return;
+    }
+
+    distroNamesPreviewList.innerHTML = '';
+    activeTracks.forEach((t, idx) => {
+      const finalTitle = getAutoFormattedTitle(t, idx, count);
+      const row = document.createElement('div');
+      row.className = 'distro-name-row';
+      row.innerHTML = `
+        <span class="distro-name-num">#${idx + 1}</span>
+        <input type="text" class="distro-name-input" data-uuid="${t.uuid}" value="${finalTitle.replace(/"/g, '&quot;')}" placeholder="Track ${idx + 1} title...">
+      `;
+      const input = row.querySelector('.distro-name-input');
+      if (input) {
+        input.addEventListener('input', (e) => {
+          customDistroTitlesMap.set(t.uuid, e.target.value.trim());
+        });
+      }
+      distroNamesPreviewList.appendChild(row);
+    });
+  }
+
+  function renderDistroSongPicker() {
+    if (!distroSongsChecklist) return;
+
+    if (detectedTracks.length === 0) {
+      distroSongsChecklist.innerHTML = '<div style="font-size: 10px; color: #a4b0be; text-align: center; padding: 8px;">Scanning workspace songs...</div>';
+      updateMultiTrackNamingPreview();
+      return;
+    }
+
+    // Initialize selection if empty
+    if (activeDistroSelectedUuids.size === 0) {
+      detectedTracks.forEach(t => {
+        if (t.selected !== false) activeDistroSelectedUuids.add(t.uuid);
+      });
+      if (activeDistroSelectedUuids.size === 0 && detectedTracks.length > 0) {
+        detectedTracks.slice(0, 10).forEach(t => activeDistroSelectedUuids.add(t.uuid));
+      }
+    }
+
+    distroSongsChecklist.innerHTML = '';
+    detectedTracks.forEach((t, idx) => {
+      const isSelected = activeDistroSelectedUuids.has(t.uuid);
+      const cleanT = cleanTrackTitle(t.title);
+      const item = document.createElement('div');
+      item.className = `distro-song-item ${isSelected ? 'selected' : ''}`;
+      item.innerHTML = `
+        <label style="display: flex; align-items: center; gap: 6px; flex: 1; cursor: pointer; overflow: hidden;">
+          <input type="checkbox" class="distro-song-cb" data-uuid="${t.uuid}" ${isSelected ? 'checked' : ''}>
+          <span style="font-weight: 700; color: #2ed573; font-size: 9.5px;">#${idx + 1}</span>
+          <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #f4e9dc; font-size: 10.5px;" title="${cleanT}">${cleanT}</span>
+        </label>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          ${t.duration ? `<span style="font-size: 9px; color: #a4b0be;">${Math.floor(t.duration / 60)}:${String(Math.floor(t.duration % 60)).padStart(2, '0')}</span>` : ''}
+          <button type="button" class="btn-xs distro-preview-play-btn" data-uuid="${t.uuid}" style="background: rgba(255,255,255,0.1); border: none; color: #f4e9dc; padding: 1px 4px; border-radius: 3px; font-size: 9px; cursor: pointer;" title="Preview Audio">▶️</button>
+        </div>
+      `;
+
+      const cb = item.querySelector('.distro-song-cb');
+      if (cb) {
+        cb.addEventListener('change', () => {
+          if (cb.checked) {
+            activeDistroSelectedUuids.add(t.uuid);
+            item.classList.add('selected');
+          } else {
+            activeDistroSelectedUuids.delete(t.uuid);
+            item.classList.remove('selected');
+          }
+          updateMultiTrackNamingPreview();
+        });
+      }
+
+      const prevBtn = item.querySelector('.distro-preview-play-btn');
+      if (prevBtn) {
+        prevBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          playPreview(t);
+        });
+      }
+
+      distroSongsChecklist.appendChild(item);
+    });
+
+    updateMultiTrackNamingPreview();
+    updateFolderMatchStatus();
+  }
+
+  function updateFolderMatchStatus() {
+    if (!distroSelectedFolderText) return;
+    if (localFolderFiles.wavs.length > 0 || localFolderFiles.arts.length > 0) {
+      const wavCount = localFolderFiles.wavs.length;
+      const artCount = localFolderFiles.arts.length;
+      distroSelectedFolderText.textContent = `✅ Ready! Loaded ${wavCount} Master WAVs + ${artCount} Artwork files for 1-Click DistroKid attachment!`;
+      distroSelectedFolderText.style.color = '#2ed573';
+      distroSelectedFolderText.style.fontWeight = '700';
+    } else {
+      distroSelectedFolderText.textContent = `Auto-matches 3000px Cover Art & Mastered WAVs from Downloads/Suno_Studio/ folder`;
+      distroSelectedFolderText.style.color = '#a4b0be';
+      distroSelectedFolderText.style.fontWeight = 'normal';
+    }
+  }
+
+  // Quick Song Pick Toolbar Buttons
+  if (distroPickAllBtn) {
+    distroPickAllBtn.addEventListener('click', () => {
+      detectedTracks.forEach(t => activeDistroSelectedUuids.add(t.uuid));
+      renderDistroSongPicker();
+      setStatus(`⚡ Selected all ${detectedTracks.length} tracks for release!`, 'success');
+    });
+  }
+
+  if (distroPickFavBtn) {
+    distroPickFavBtn.addEventListener('click', () => {
+      activeDistroSelectedUuids.clear();
+      detectedTracks.forEach(t => {
+        if (favoriteUuidSet.has(t.uuid)) activeDistroSelectedUuids.add(t.uuid);
+      });
+      if (activeDistroSelectedUuids.size === 0 && detectedTracks.length > 0) {
+        detectedTracks.slice(0, 5).forEach(t => activeDistroSelectedUuids.add(t.uuid));
+      }
+      renderDistroSongPicker();
+      setStatus(`⭐ Selected ${activeDistroSelectedUuids.size} favorite track(s) for release!`, 'success');
+    });
+  }
+
+  if (distroPick5Btn) {
+    distroPick5Btn.addEventListener('click', () => {
+      activeDistroSelectedUuids.clear();
+      detectedTracks.slice(0, 5).forEach(t => activeDistroSelectedUuids.add(t.uuid));
+      renderDistroSongPicker();
+      setStatus(`💿 Selected Top 5 EP tracks!`, 'success');
+    });
+  }
+
+  if (distroPick10Btn) {
+    distroPick10Btn.addEventListener('click', () => {
+      activeDistroSelectedUuids.clear();
+      detectedTracks.slice(0, 10).forEach(t => activeDistroSelectedUuids.add(t.uuid));
+      renderDistroSongPicker();
+      setStatus(`🔥 Selected Top 10 Studio LP tracks!`, 'success');
+    });
+  }
+
+  if (distroClearBtn) {
+    distroClearBtn.addEventListener('click', () => {
+      activeDistroSelectedUuids.clear();
+      customDistroTitlesMap.clear();
+      renderDistroSongPicker();
+      setStatus(`Cleared song selection.`, 'info');
+    });
+  }
+
+  if (distroRefreshNamesBtn) {
+    distroRefreshNamesBtn.addEventListener('click', () => {
+      customDistroTitlesMap.clear();
+      updateMultiTrackNamingPreview();
+      setStatus(`🪄 Auto-regenerated multiple track upload names!`, 'success');
+    });
+  }
+
+  if (distroNameTemplate) {
+    distroNameTemplate.addEventListener('change', () => {
+      customDistroTitlesMap.clear();
+      updateMultiTrackNamingPreview();
+    });
+  }
+
+  if (distroStripVersionCb) {
+    distroStripVersionCb.addEventListener('change', () => {
+      customDistroTitlesMap.clear();
+      updateMultiTrackNamingPreview();
+    });
+  }
+
+  if (distroTitleCaseCb) {
+    distroTitleCaseCb.addEventListener('change', () => {
+      customDistroTitlesMap.clear();
+      updateMultiTrackNamingPreview();
+    });
+  }
+
+  if (distroBulkNamesTextarea) {
+    distroBulkNamesTextarea.addEventListener('input', () => {
+      const lines = distroBulkNamesTextarea.value.split('\n').map(l => l.trim()).filter(Boolean);
+      const activeTracks = getActiveDistroTracks();
+      activeTracks.forEach((t, i) => {
+        if (lines[i]) customDistroTitlesMap.set(t.uuid, lines[i]);
+      });
+    });
+  }
+
   // ===== 🚀 1-CLICK MUSIC DISTRIBUTION (DISTROKID & STREAMING RELEASE) =====
   async function handleDistroKidLaunch() {
     const artist = (distroArtistName ? distroArtistName.value.trim() : '') || (customArtistInput ? customArtistInput.value.trim() : '') || 'LO';
@@ -3785,22 +4065,23 @@ document.addEventListener('DOMContentLoaded', () => {
     const platform = distroTargetPlatform ? distroTargetPlatform.value : 'distrokid';
 
     if (distroStatusBox) distroStatusBox.style.display = 'block';
-    if (distroStatusText) distroStatusText.textContent = `🚀 Preparing release payload for "${album}"...`;
+    if (distroStatusText) distroStatusText.textContent = `🚀 Preparing multi-name upload payload for "${album}"...`;
 
-    // Filter active tracks selected in manual picker
-    let activeTracks = detectedTracks.filter(t => t.selected);
-    if (distroNumSongs && distroNumSongs.value !== 'auto') {
-      const targetN = parseInt(distroNumSongs.value);
-      if (!isNaN(targetN) && targetN > 0 && activeTracks.length > targetN) {
-        activeTracks = activeTracks.slice(0, targetN);
-      }
-    }
+    let activeTracks = getActiveDistroTracks();
     if (activeTracks.length === 0) activeTracks = detectedTracks;
     if (activeTracks.length === 0) {
       activeTracks = [
-        { title: 'Vết Thương Thời Gian', uuid: 'track-01' },
-        { title: 'Lời Yêu Muộn Màng', uuid: 'track-02' }
+        { title: 'Track 01', uuid: 'custom-01' },
+        { title: 'Track 02', uuid: 'custom-02' }
       ];
+    }
+
+    // Collect final auto-formatted multiple track names
+    let finalTitles = [];
+    if (distroNameTemplate && distroNameTemplate.value === 'custom_list' && distroBulkNamesTextarea && distroBulkNamesTextarea.value.trim()) {
+      finalTitles = distroBulkNamesTextarea.value.split('\n').map(l => l.trim()).filter(Boolean);
+    } else {
+      finalTitles = activeTracks.map((t, idx) => getAutoFormattedTitle(t, idx, activeTracks.length));
     }
 
     const payload = {
@@ -3811,7 +4092,7 @@ document.addEventListener('DOMContentLoaded', () => {
       isExplicit: isExplicit,
       songs: activeTracks.map((t, idx) => ({
         trackNum: idx + 1,
-        title: t.title || `Track ${idx + 1}`,
+        title: finalTitles[idx] || getAutoFormattedTitle(t, idx, activeTracks.length),
         uuid: t.uuid || '',
         tags: t.tags || ''
       }))
@@ -3822,10 +4103,9 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    if (distroStatusText) distroStatusText.textContent = `🌐 Finding DistroKid portal & auto-filling form...`;
+    if (distroStatusText) distroStatusText.textContent = `🌐 Finding DistroKid portal & auto-filling multiple track names...`;
 
     try {
-      // 1. Query for existing DistroKid tab first
       chrome.tabs.query({ url: ['*://distrokid.com/*', '*://*.distrokid.com/*'] }, (tabs) => {
         let targetTabId = null;
 
@@ -3887,13 +4167,15 @@ document.addEventListener('DOMContentLoaded', () => {
                       }
                     }
 
-                    // E. Track Titles & Songwriter Credits
+                    // E. Multiple Track Titles & Songwriter Credits (Auto-named!)
                     data.songs.forEach((song, i) => {
                       const num = i + 1;
-                      const titleInput = document.querySelector(`input[name="song_title_${num}"], #song_title_${num}, input[name="track_title_${num}"], input[name="title_${num}"]`);
+                      const titleInput = document.querySelector(`input[name="song_title_${num}"], #song_title_${num}, input[name="track_title_${num}"], input[name="title_${num}"]`) ||
+                                         document.querySelectorAll('input[name*="title"], input[id*="title"]')[i];
                       if (titleInput) setNativeValue(titleInput, song.title);
 
-                      const swInput = document.querySelector(`input[name="songwriter_real_name_${num}"], input[name="songwriter_${num}"], input[name="composer_${num}"]`);
+                      const swInput = document.querySelector(`input[name="songwriter_real_name_${num}"], input[name="songwriter_${num}"], input[name="composer_${num}"]`) ||
+                                      document.querySelectorAll('input[name*="songwriter"], input[id*="songwriter"]')[i];
                       if (swInput) setNativeValue(swInput, data.songwriter);
                     });
                   };
@@ -3909,7 +4191,7 @@ document.addEventListener('DOMContentLoaded', () => {
                   if (!companion) {
                     companion = document.createElement('div');
                     companion.id = 'suno-distro-companion';
-                    companion.style.cssText = 'position:fixed; bottom:20px; right:20px; z-index:9999999; background:linear-gradient(145deg, #10ac84, #120d0f); border:2px solid #2ed573; color:#f4e9dc; padding:14px 18px; border-radius:12px; box-shadow:0 12px 40px rgba(0,0,0,0.85); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; font-size:12px; display:flex; flex-direction:column; gap:8px; max-width:360px; max-height:85vh; overflow-y:auto; animation:slideIn 0.3s ease;';
+                    companion.style.cssText = 'position:fixed; bottom:20px; right:20px; z-index:9999999; background:linear-gradient(145deg, #10ac84, #120d0f); border:2px solid #2ed573; color:#f4e9dc; padding:14px 18px; border-radius:12px; box-shadow:0 12px 40px rgba(0,0,0,0.85); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; font-size:12px; display:flex; flex-direction:column; gap:8px; max-width:380px; max-height:85vh; overflow-y:auto; animation:slideIn 0.3s ease;';
                     
                     let trackItemsHtml = data.songs.map((s, idx) => `
                       <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; background:rgba(0,0,0,0.4); padding:4px 8px; border-radius:5px; font-size:11px;">
@@ -3928,14 +4210,14 @@ document.addEventListener('DOMContentLoaded', () => {
                         ${trackItemsHtml}
                       </div>
                       <div style="display:flex; flex-direction:column; gap:6px;">
-                        <button id="suno-refill-btn" style="width:100%; background:#2ed573; color:#120d0f; border:none; border-radius:6px; padding:6px; font-weight:800; font-size:11px; cursor:pointer;">⚡ Re-Fill All Fields</button>
+                        <button id="suno-refill-btn" style="width:100%; background:#2ed573; color:#120d0f; border:none; border-radius:6px; padding:6px; font-weight:800; font-size:11px; cursor:pointer;">⚡ Auto-Fill All ${data.songs.length} Song Titles</button>
                         
                         <div style="background:rgba(0,0,0,0.5); border:1px dashed #2ed573; border-radius:6px; padding:6px 8px; text-align:center;">
                           <input type="file" id="suno-companion-folder-input" webkitdirectory directory multiple style="display:none;">
                           <button id="suno-companion-folder-btn" style="background:linear-gradient(135deg, #10ac84, #1dd1a1); color:#0b2219; border:none; border-radius:5px; padding:5px 8px; font-weight:bold; font-size:10.5px; cursor:pointer; width:100%;">
                             📁 Select Downloads/Suno_Studio/ Folder to Auto-Attach Audio
                           </button>
-                          <div id="suno-companion-attach-status" style="font-size:9.5px; color:#a4b0be; margin-top:3px;">Auto-matches artwork & WAVs to form slots</div>
+                          <div id="suno-companion-attach-status" style="font-size:9.5px; color:#a4b0be; margin-top:3px;">Auto-matches artwork & WAVs to DistroKid slots</div>
                         </div>
                       </div>
                       <div style="font-size:10px; color:#a4b0be; line-height:1.3;">📁 Mastered WAVs & 3000px cover art ready in <code>Downloads/Suno_Studio/</code> folder!</div>
@@ -3945,7 +4227,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     document.getElementById('suno-companion-close').onclick = () => companion.remove();
                     document.getElementById('suno-refill-btn').onclick = () => {
                       fillAllFields();
-                      alert('⚡ Suno Studio: DistroKid form fields auto-filled!');
+                      alert('⚡ Suno Studio: All multiple track titles & songwriter fields auto-filled!');
                     };
 
                     const folderInput = document.getElementById('suno-companion-folder-input');
@@ -4021,7 +4303,6 @@ document.addEventListener('DOMContentLoaded', () => {
         };
 
         if (tabs && tabs.length > 0) {
-          // Focus existing DistroKid tab
           targetTabId = tabs[0].id;
           chrome.tabs.update(targetTabId, { active: true });
           if (!tabs[0].url.includes('/new')) {
@@ -4037,7 +4318,6 @@ document.addEventListener('DOMContentLoaded', () => {
             injectScriptIntoTab(targetTabId);
           }
         } else {
-          // Open new DistroKid upload tab
           chrome.tabs.create({ url: 'https://distrokid.com/new/' }, (newTab) => {
             chrome.tabs.onUpdated.addListener(function listener(tid, info) {
               if (tid === newTab.id && info.status === 'complete') {
@@ -4049,8 +4329,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       });
 
-      if (distroStatusText) distroStatusText.textContent = `✅ DistroKid portal connected & metadata auto-filled!`;
-      setStatus(`🚀 DistroKid upload portal connected with album metadata!`, 'success');
+      if (distroStatusText) distroStatusText.textContent = `✅ DistroKid portal connected & multiple song names auto-filled!`;
+      setStatus(`🚀 DistroKid upload connected with ${activeTracks.length} auto-named tracks!`, 'success');
     } catch(err) {
       if (distroStatusText) distroStatusText.textContent = `❌ Error: ${err.message}`;
     }
@@ -4063,14 +4343,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const songwriter = (distroSongwriterName ? distroSongwriterName.value.trim() : '') || 'Seth Jonny';
     const isExplicit = distroExplicitSelect ? (distroExplicitSelect.value === 'yes') : false;
 
-    let tracks = detectedTracks.filter(t => t.selected);
+    let tracks = getActiveDistroTracks();
     if (tracks.length === 0) tracks = detectedTracks;
 
     // Generate Standardized metadata.csv for DSP Distributors (DistroKid / TuneCore / CD Baby)
     let csvContent = 'Track Number,Track Title,Artist Name,Album Title,Primary Genre,Songwriter Legal Name,Explicit (Yes/No),ISRC,Duration (Sec),Audio URL\n';
     tracks.forEach((t, i) => {
       const trNum = String(i + 1).padStart(2, '0');
-      const trTitle = `"${(t.title || `Track ${trNum}`).replace(/"/g, '""')}"`;
+      const autoTitle = getAutoFormattedTitle(t, i, tracks.length);
+      const trTitle = `"${autoTitle.replace(/"/g, '""')}"`;
       const art = `"${artist.replace(/"/g, '""')}"`;
       const alb = `"${album.replace(/"/g, '""')}"`;
       const gen = `"${genre.replace(/"/g, '""')}"`;
