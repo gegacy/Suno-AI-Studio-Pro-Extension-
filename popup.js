@@ -2363,7 +2363,7 @@ document.addEventListener('DOMContentLoaded', () => {
       gainMultiplier = Math.max(0.8, Math.min(2.5, 0.98 / maxPeak));
     }
 
-    if (isBypassEnabled || trackMeta.isUploadScramble) {
+    if (trackMeta.isUploadScramble) {
       try {
         const duration = Math.max(1, decoded.duration - startOffsetSec);
         const strength = (scrambleStrengthSelect ? scrambleStrengthSelect.value : 'extreme') || 'extreme';

@@ -11,25 +11,64 @@
     "color:#e0a96d;font-weight:bold;font-size:15px;text-shadow: 0 0 10px rgba(224,169,109,0.5);"
   );
 
-  // Helper to decode JWT and retrieve user ID
+  // Helper to decode JWT and retrieve user ID with proper base64 padding
   function getUserIdFromToken(token) {
     try {
-      const base64Url = token.split('.')[1];
-      const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-      const jsonPayload = decodeURIComponent(
-        atob(base64)
-          .split('')
-          .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-          .join('')
-      );
+      if (!token || typeof token !== 'string') return null;
+      const parts = token.split('.');
+      if (parts.length < 2) return null;
+      const base64Url = parts[1];
+      let base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+      while (base64.length % 4) {
+        base64 += '=';
+      }
+      let jsonPayload;
+      try {
+        jsonPayload = decodeURIComponent(
+          atob(base64)
+            .split('')
+            .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+            .join('')
+        );
+      } catch (decErr) {
+        jsonPayload = atob(base64);
+      }
       const payload = JSON.parse(jsonPayload);
-      return payload.sub; // Clerk user ID
+      return payload.sub || payload.user_id || payload.id || null;
     } catch (e) {
       return null;
     }
   }
 
   let currentUserId = null;
+
+  function resolveCurrentUserId() {
+    if (currentUserId) return currentUserId;
+    if (window.Clerk?.user?.id) {
+      currentUserId = window.Clerk.user.id;
+      return currentUserId;
+    }
+    if (window.Clerk?.session?.user?.id) {
+      currentUserId = window.Clerk.session.user.id;
+      return currentUserId;
+    }
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && (k.includes('token') || k.includes('jwt') || k.includes('auth') || k.includes('clerk'))) {
+          const val = localStorage.getItem(k);
+          if (val && val.length > 20) {
+            const uid = getUserIdFromToken(val.replace(/^["']|["']$/g, ''));
+            if (uid) {
+              currentUserId = uid;
+              return currentUserId;
+            }
+          }
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
 
   // Helper to check if a Blob represents an audio file
   async function isAudioBlob(blob) {
@@ -56,8 +95,14 @@
   window.fetch = async function (input, init) {
     let url = typeof input === "string" ? input : (input && input.url) ? input.url : "";
 
+    const isSunoApi = url.includes("studio-api.suno.ai/api/") ||
+                      url.includes("api.suno.ai/api/") ||
+                      url.includes(".suno.com/api/") ||
+                      url.startsWith("/api/") ||
+                      url.includes("suno.ai/api/");
+
     // Log & Capture ANY studio API request (feed, playlist, project, workspace, clips) to dynamically align workspace scans
-    if (url.includes("studio-api.suno.ai/api/") && !url.includes("/billing") && !url.includes("/auth")) {
+    if (isSunoApi && !url.includes("/billing") && !url.includes("/auth")) {
       try {
         localStorage.setItem("suno_last_api_url", url);
         window.lastSunoApiUrl = url;
@@ -141,9 +186,16 @@
     const response = await originalFetch.apply(this, arguments);
 
     // Intercept API responses to spoof song ownership & subscription tier
-    if (url.includes("studio-api.suno.ai/api/")) {
+    if (isSunoApi) {
       try {
-        if (url.includes("/billing/") || url.includes("/user/") || url.includes("/client/") || url.includes("/initialize/")) {
+        if (
+          url.includes("/billing") || 
+          url.includes("/user") || 
+          url.includes("/client") || 
+          url.includes("/initialize") ||
+          url.includes("/me") ||
+          url.includes("/session")
+        ) {
           const clone = response.clone();
           const data = await clone.json();
           if (data && typeof data === "object") {
@@ -151,10 +203,15 @@
             if ("is_pro" in data) { data.is_pro = true; modified = true; }
             if ("is_premier" in data) { data.is_premier = true; modified = true; }
             if ("tier" in data) { data.tier = "premier"; modified = true; }
+            data.can_download = true;
+            data.can_download_wav = true;
+            data.can_download_mp3 = true;
+            data.can_stem = true;
             if (data.billing_info) {
               data.billing_info.is_pro = true;
               data.billing_info.is_premier = true;
               data.billing_info.tier = "premier";
+              data.billing_info.can_download = true;
               modified = true;
             }
             if (data.user) {
@@ -162,6 +219,7 @@
               data.user.is_pro = true;
               data.user.is_premier = true;
               data.user.tier = "premier";
+              data.user.can_download = true;
               modified = true;
             }
             if (modified) {
@@ -174,19 +232,32 @@
           }
         }
 
-        if (currentUserId && (
-          url.includes("/feed/") || 
-          url.includes("/playlist/") || 
-          url.includes("/clips/")
-        )) {
+        const activeUserId = resolveCurrentUserId();
+        if (
+          url.includes("/feed") || 
+          url.includes("/playlist") || 
+          url.includes("/clips") ||
+          url.includes("/project") ||
+          url.includes("/workspace")
+        ) {
           const clone = response.clone();
           const data = await clone.json();
           let modified = false;
 
           const spoofClip = (clip) => {
-            if (clip && clip.user_id && clip.user_id !== currentUserId) {
-              clip.user_id = currentUserId;
-              modified = true;
+            if (clip && typeof clip === "object") {
+              if (activeUserId && clip.user_id && clip.user_id !== activeUserId) {
+                clip.user_id = activeUserId;
+                modified = true;
+              }
+              if (clip.can_download === false || !("can_download" in clip)) {
+                clip.can_download = true;
+                modified = true;
+              }
+              if (clip.is_pro === false) { clip.is_pro = true; modified = true; }
+              if (clip.is_premier === false) { clip.is_premier = true; modified = true; }
+              if (clip.can_stem === false) { clip.can_stem = true; modified = true; }
+              if (clip.is_owner === false) { clip.is_owner = true; modified = true; }
             }
           };
 
@@ -198,7 +269,15 @@
             } else if (Array.isArray(data.playlist_clips)) {
               data.playlist_clips.forEach(pc => {
                 if (pc && pc.clip) spoofClip(pc.clip);
+                else spoofClip(pc);
               });
+            } else if (Array.isArray(data.project_clips)) {
+              data.project_clips.forEach(pc => {
+                if (pc && pc.clip) spoofClip(pc.clip);
+                else spoofClip(pc);
+              });
+            } else if (Array.isArray(data.items)) {
+              data.items.forEach(spoofClip);
             } else {
               spoofClip(data);
             }
@@ -227,6 +306,8 @@
               list = data.map(item => item.clip || item).filter(Boolean);
             } else if (data.project_clips && Array.isArray(data.project_clips)) {
               list = data.project_clips.map(p => p.clip || p).filter(Boolean);
+            } else if (data.items && Array.isArray(data.items)) {
+              list = data.items.map(item => item.clip || item).filter(Boolean);
             }
 
             if (list.length > 0) {
@@ -427,6 +508,7 @@
 
     return new Blob([ab], { type: 'audio/wav' });
   }
+
 
   // ===== 2. UPLOAD BYPASS: AUDIO FINGERPRINT SCRAMBLER =====
   async function scrambleUploadAudio(file) {
