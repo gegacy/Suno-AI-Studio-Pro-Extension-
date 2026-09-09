@@ -1898,10 +1898,39 @@ document.addEventListener('DOMContentLoaded', () => {
         target: { tabId: tab.id },
         world: "MAIN",
         func: async () => {
-          // 1. Extract active workspace name & target song count
+          // 1. Extract active workspace/project UUID from URL
+          const pageUrl = window.location.href;
+          const projectMatch = pageUrl.match(/\/project\/([a-f0-9-]+)/i) || 
+                               pageUrl.match(/\/workspace\/([a-f0-9-]+)/i) || 
+                               pageUrl.match(/\/playlist\/([a-f0-9-]+)/i) ||
+                               pageUrl.match(/wid=([a-f0-9-]+)/i) ||
+                               pageUrl.match(/workspace_id=([a-f0-9-]+)/i) ||
+                               pageUrl.match(/project_id=([a-f0-9-]+)/i);
+
+          const workspaceUuid = (projectMatch && projectMatch[1]) ? projectMatch[1] : null;
+
+          // 2. Extract active workspace name & detect filtered view state
           let wsName = 'My Workspace';
           let targetSongCount = 0;
+          let isFilteredView = false;
+
           try {
+            // Detect active filter indicators (e.g. "Filters (3)", "Reset filters", active search)
+            const buttons = Array.from(document.querySelectorAll('button, a, div[role="button"], span'));
+            for (const b of buttons) {
+              const bText = (b.textContent || '').trim();
+              if (/filters?\s*\(\d+\)/i.test(bText) || /reset\s+filters?/i.test(bText) || /clear\s+filters?/i.test(bText)) {
+                isFilteredView = true;
+              }
+            }
+
+            const searchInputs = document.querySelectorAll('input[type="search"], input[placeholder*="Search" i]');
+            for (const inp of searchInputs) {
+              if (inp.value && inp.value.trim().length > 0) {
+                isFilteredView = true;
+              }
+            }
+
             const allEls = document.querySelectorAll('header *, nav *, [class*="breadcrumb"] *, h1, h2, h3, span, div, p');
             for (const el of allEls) {
               const text = (el.textContent || '').trim();
@@ -1915,11 +1944,17 @@ document.addEventListener('DOMContentLoaded', () => {
                   wsName = cleaned;
                 }
               }
-              // Detect "416 songs" counter on page
+              // Detect "10 songs" / "416 songs" counter on page
               const songMatch = text.match(/^(\d+)\s+(?:songs?|tracks?)$/i);
               if (songMatch && songMatch[1]) {
                 const count = parseInt(songMatch[1]);
-                if (count > targetSongCount) targetSongCount = count;
+                if (count > 0) {
+                  if (isFilteredView) {
+                    targetSongCount = count;
+                  } else if (count > targetSongCount) {
+                    targetSongCount = count;
+                  }
+                }
               }
             }
           } catch (e) {}
@@ -1932,6 +1967,12 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!clip) return;
             const id = clip.id || clip.clip_id || clip.song_id || clip.uuid;
             if (!id || typeof id !== 'string' || id.length < 10 || collectedMap.has(id)) return;
+
+            // If strictly scanning a workspace and clip has workspace_id, ensure match
+            if (workspaceUuid && !isFilteredView) {
+              const clipWs = clip.project_id || clip.workspace_id || clip.project_uuid;
+              if (clipWs && clipWs !== workspaceUuid) return;
+            }
 
             const cleanTitle = clip.title || clip.name || clip.metadata?.prompt?.substring(0, 35) || `Suno_${id.substring(0, 8)}`;
             const audioStreamUrl = clip.audio_url || clip.targetUrl || clip.stream_url || `https://cdn1.suno.ai/${id}.mp3`;
@@ -1950,232 +1991,114 @@ document.addEventListener('DOMContentLoaded', () => {
             });
           };
 
-          // 2. Extract active workspace/project UUID from URL
-          const pageUrl = window.location.href;
-          const projectMatch = pageUrl.match(/\/project\/([a-f0-9-]+)/i) || 
-                               pageUrl.match(/\/workspace\/([a-f0-9-]+)/i) || 
-                               pageUrl.match(/\/playlist\/([a-f0-9-]+)/i) ||
-                               pageUrl.match(/wid=([a-f0-9-]+)/i) ||
-                               pageUrl.match(/workspace_id=([a-f0-9-]+)/i) ||
-                               pageUrl.match(/project_id=([a-f0-9-]+)/i);
-
-          const workspaceUuid = (projectMatch && projectMatch[1]) ? projectMatch[1] : null;
-
-          // 3. Harvest visible DOM & React components first so top songs on screen match 100%
-          function harvestDOM() {
-            const scope = document.querySelector('[data-testid="playlist-tracks"], [class*="playlist"], [class*="workspace"], main') || document.body;
-
-            // Direct link scanner
-            scope.querySelectorAll('a[href*="/song/"]').forEach(a => {
-              if (a.closest('footer, [class*="player" i], [data-testid*="player" i], [class*="avatar" i]')) return;
-              const m = a.href.match(/\/song\/([a-f0-9-]+)/i);
-              if (m && m[1] && !collectedMap.has(m[1])) {
-                let title = '';
-                const row = a.closest('[data-testid="song-row"], [class*="SongRow"], [class*="song-card"], div[role="row"]');
-                if (row) {
-                  const tEl = row.querySelector('[class*="title"], [class*="Title"], h3, h4, span[font-weight="bold"]');
-                  if (tEl) title = tEl.textContent.trim();
-                }
-                if (!title) title = a.textContent.trim();
-                addClip({
-                  id: m[1],
-                  title: title || `Suno_${m[1].substring(0, 8)}`,
-                  audio_url: `https://cdn1.suno.ai/${m[1]}.mp3`
-                });
+          // Helper to extract clip from React Fiber of a DOM element
+          function extractClipFromNode(node) {
+            if (!node) return null;
+            const rKey = Object.keys(node).find(k => k.startsWith('__reactFiber') || k.startsWith('__reactInternalInstance'));
+            if (!rKey) return null;
+            let curr = node[rKey];
+            let d = 0;
+            while (curr && d < 25) {
+              const p = curr.memoizedProps;
+              if (p && typeof p === 'object') {
+                const c = p.clip || p.song || p.track || p.item || p.clipData;
+                if (c && typeof c === 'object' && (c.id || c.uuid || c.clip_id)) return c;
               }
-            });
-
-            // Image scanner
-            scope.querySelectorAll('img[src*="cdn1.suno.ai"], img[src*="image.suno.ai"], img[src*="cdn2.suno.ai"]').forEach(mediaEl => {
-              if (mediaEl.closest('footer, [class*="player" i], [data-testid*="player" i], [class*="avatar" i]')) return;
-              const src = mediaEl.src || '';
-              const m = src.match(/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})/i);
-              if (m && m[1] && !collectedMap.has(m[1])) {
-                let title = '';
-                const row = mediaEl.closest('[data-testid="song-row"], [class*="SongRow"], [class*="song-card"], div[role="row"], div[class*="item"]');
-                if (row) {
-                  const tEl = row.querySelector('[class*="title"], [class*="Title"], h3, h4, span');
-                  if (tEl) title = tEl.textContent.trim();
-                }
-                if (title && !title.toLowerCase().includes('avatar') && !title.toLowerCase().includes('logo')) {
-                  addClip({
-                    id: m[1],
-                    title: title || `Suno_${m[1].substring(0, 8)}`,
-                    audio_url: `https://cdn1.suno.ai/${m[1]}.mp3`
-                  });
-                }
-              }
-            });
-
-            // Data attribute scanner
-            scope.querySelectorAll('[data-clip-id], [data-song-id], [data-id]').forEach(el => {
-              const cid = el.getAttribute('data-clip-id') || el.getAttribute('data-song-id') || el.getAttribute('data-id');
-              if (cid && cid.length >= 30 && !collectedMap.has(cid)) {
-                addClip({
-                  id: cid,
-                  title: el.textContent?.trim()?.substring(0, 35) || `Suno_${cid.substring(0, 8)}`,
-                  audio_url: `https://cdn1.suno.ai/${cid}.mp3`
-                });
-              }
-            });
-          }
-
-          function harvestReactTree() {
-            try {
-              const allElements = document.querySelectorAll('*');
-              for (const el of allElements) {
-                for (const key in el) {
-                  if (key.startsWith('__reactFiber') || key.startsWith('__reactInternalInstance')) {
-                    let fiber = el[key];
-                    let depth = 0;
-                    while (fiber && depth < 25) {
-                      const memo = fiber.memoizedProps || fiber.memoizedState;
-                      if (memo && typeof memo === 'object') {
-                        if (memo.clip) addClip(memo.clip);
-                        if (memo.song) addClip(memo.song);
-                        if (memo.track) addClip(memo.track);
-                        if (memo.item) addClip(memo.item);
-                        if (memo.clipData) addClip(memo.clipData);
-                        if (memo.data && typeof memo.data === 'object') addClip(memo.data);
-
-                        const checkAndAdd = (arr) => {
-                          if (Array.isArray(arr)) arr.forEach(addClip);
-                        };
-                        checkAndAdd(memo.clips);
-                        checkAndAdd(memo.playlist_clips);
-                        checkAndAdd(memo.project_clips);
-                        checkAndAdd(memo.items);
-                        checkAndAdd(memo.tracks);
-                        checkAndAdd(memo.songs);
-                        checkAndAdd(memo.data);
-                      }
-                      fiber = fiber.return;
-                      depth++;
-                    }
-                  }
-                }
-              }
-            } catch (e) {}
-          }
-
-          harvestDOM();
-          harvestReactTree();
-
-          // 4. Extract Clerk auth token from MAIN world
-          let authHeader = {};
-          try {
-            if (window.Clerk && window.Clerk.session) {
-              const token = await window.Clerk.session.getToken();
-              if (token) {
-                authHeader = { 'Authorization': `Bearer ${token}` };
-              }
+              curr = curr.return;
+              d++;
             }
-          } catch (e) {}
-
-          if (!authHeader.Authorization) {
-            try {
-              for (let i = 0; i < localStorage.length; i++) {
-                const k = localStorage.key(i);
-                if (k.includes('token') || k.includes('jwt') || k.includes('auth') || k.includes('session')) {
-                  const val = localStorage.getItem(k);
-                  if (val && val.length > 20 && (val.startsWith('ey') || val.includes('eyJ'))) {
-                    const token = val.replace(/^["']|["']$/g, '');
-                    authHeader = { 'Authorization': `Bearer ${token}` };
-                    break;
-                  }
-                }
-              }
-            } catch (e) {}
+            return null;
           }
 
-          // 5. Strict Workspace-Only Candidate Endpoints (DO NOT use /feed/v2 which returns global user feed)
-          const candidateEndpoints = [];
-          if (workspaceUuid) {
-            candidateEndpoints.push({ name: 'Project Clips 1-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/project_clips/${workspaceUuid}/?page=${p + 1}` });
-            candidateEndpoints.push({ name: 'Project Clips 0-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/project_clips/${workspaceUuid}/?page=${p}` });
-            candidateEndpoints.push({ name: 'Projects Clips Subroute 1', getUrl: (p) => `https://studio-api.suno.ai/api/projects/${workspaceUuid}/clips?page=${p + 1}` });
-            candidateEndpoints.push({ name: 'Projects Clips Subroute 0', getUrl: (p) => `https://studio-api.suno.ai/api/projects/${workspaceUuid}/clips?page=${p}` });
-            candidateEndpoints.push({ name: 'Workspaces Clips 1', getUrl: (p) => `https://studio-api.suno.ai/api/workspaces/${workspaceUuid}/clips?page=${p + 1}` });
-            candidateEndpoints.push({ name: 'Workspaces Clips 0', getUrl: (p) => `https://studio-api.suno.ai/api/workspaces/${workspaceUuid}/clips?page=${p}` });
-            candidateEndpoints.push({ name: 'Playlist 1-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/playlist/${workspaceUuid}/?page=${p + 1}` });
-            candidateEndpoints.push({ name: 'Playlist 0-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/playlist/${workspaceUuid}/?page=${p}` });
-          } else {
-            candidateEndpoints.push({ name: 'Feed v2 Default', getUrl: (p) => `https://studio-api.suno.ai/api/feed/v2?page=${p}` });
-            candidateEndpoints.push({ name: 'Feed Default', getUrl: (p) => `https://studio-api.suno.ai/api/feed/?page=${p}` });
-          }
+          // 3. Precision DOM & Visual Row Harvesting (Preserves 100% exact top-to-bottom visual order)
+          function harvestVisualRows() {
+            const anchors = Array.from(document.querySelectorAll('img[src*="cdn1.suno.ai"], img[src*="image_"], img[src*="image.suno.ai"], img[src*="_next/image"], a[href*="/song/"]'));
+            
+            // Exclude global player footer, header, navigation, and sidebar
+            const validAnchors = anchors.filter(a => {
+              return !a.closest('footer, [class*="player" i], [data-testid*="player" i], header, nav, [class*="avatar" i], [class*="sidebar" i]');
+            });
 
-          // 6. Deep Paginated Query Engine with Auto-Retry
-          async function paginateEndpoint(epObj) {
-            let consecutiveEmpty = 0;
-            let totalPages = 300;
-
-            for (let page = 0; page <= totalPages; page++) {
-              const epUrl = epObj.getUrl(page);
-              let pageSucceeded = false;
-
-              for (let attempt = 0; attempt < 3; attempt++) {
-                try {
-                  const res = await fetch(epUrl, {
-                    credentials: 'include',
-                    headers: { ...authHeader }
-                  });
-
-                  if (res.status === 429) {
-                    await new Promise(r => setTimeout(r, 450));
-                    continue;
-                  }
-
-                  if (res.ok) {
-                    const data = await res.json();
-                    let list = [];
-                    if (data.project_clips && Array.isArray(data.project_clips)) {
-                      list = data.project_clips.map(p => p.clip || p).filter(Boolean);
-                    } else if (data.playlist_clips && Array.isArray(data.playlist_clips)) {
-                      list = data.playlist_clips.map(p => p.clip || p).filter(Boolean);
-                    } else if (data.clips && Array.isArray(data.clips)) {
-                      list = data.clips;
-                    } else if (Array.isArray(data)) {
-                      list = data.map(item => item.clip || item).filter(Boolean);
-                    }
-
-                    if (data.name && (!wsName || wsName === 'My Workspace')) wsName = data.name;
-                    if (data.title && (!wsName || wsName === 'My Workspace')) wsName = data.title;
-                    if (data.num_pages && typeof data.num_pages === 'number') {
-                      totalPages = Math.min(300, data.num_pages + 2);
-                    }
-                    if (data.total_clips && typeof data.total_clips === 'number' && data.total_clips > targetSongCount) {
-                      targetSongCount = data.total_clips;
-                    }
-
-                    if (list && list.length > 0) {
-                      list.forEach(addClip);
-                      pageSucceeded = true;
-                      consecutiveEmpty = 0;
-                    }
+            // Group into visual rows sorted vertically
+            const rowMap = new Map();
+            validAnchors.forEach(a => {
+              let row = a.closest('[data-testid*="row" i], [data-testid*="song" i], [class*="row" i], [class*="card" i], div[role="row"]');
+              if (!row) {
+                let p = a.parentElement;
+                while (p && p !== document.body && p !== document.documentElement) {
+                  if (p.offsetHeight >= 38 && p.offsetHeight <= 170 && p.offsetWidth > 240) {
+                    row = p;
                     break;
                   }
-                } catch (err) {
-                  await new Promise(r => setTimeout(r, 300));
+                  p = p.parentElement;
                 }
               }
+              const targetRow = row || a;
+              if (!rowMap.has(targetRow)) {
+                const rect = targetRow.getBoundingClientRect();
+                rowMap.set(targetRow, rect.top + window.scrollY);
+              }
+            });
 
-              if (!pageSucceeded) {
-                consecutiveEmpty++;
-                if (consecutiveEmpty >= 2) break;
+            // Sort in exact vertical top-to-bottom order displayed on screen
+            const sortedRows = Array.from(rowMap.keys()).sort((r1, r2) => rowMap.get(r1) - rowMap.get(r2));
+
+            for (const row of sortedRows) {
+              const clipFromFiber = extractClipFromNode(row);
+              if (clipFromFiber) {
+                addClip(clipFromFiber);
+                continue;
+              }
+
+              const rowChildren = row.querySelectorAll('*');
+              let foundFromChild = false;
+              for (const child of rowChildren) {
+                const c = extractClipFromNode(child);
+                if (c) {
+                  addClip(c);
+                  foundFromChild = true;
+                  break;
+                }
+              }
+              if (foundFromChild) continue;
+
+              // Fallback to DOM attributes & text
+              const img = row.querySelector('img[src*="cdn1.suno.ai"], img[src*="image_"], img[src*="image.suno.ai"], img[src*="_next/image"]');
+              const link = row.querySelector('a[href*="/song/"]');
+              let uuid = '';
+              if (img && img.src) {
+                const m = decodeURIComponent(img.src).match(/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})/i);
+                if (m && m[1]) uuid = m[1];
+              }
+              if (!uuid && link && link.href) {
+                const m = link.href.match(/\/song\/([a-f0-9-]+)/i);
+                if (m && m[1]) uuid = m[1];
+              }
+
+              if (uuid) {
+                let title = '';
+                const titleEl = row.querySelector('[class*="title" i], [class*="Title" i], h3, h4, span[font-weight="bold"], span[class*="bold" i]');
+                if (titleEl) title = titleEl.textContent.trim();
+                if (!title && link) title = link.textContent.trim();
+
+                addClip({
+                  id: uuid,
+                  title: title || `Suno_${uuid.substring(0, 8)}`,
+                  audio_url: `https://cdn1.suno.ai/${uuid}.mp3`
+                });
               }
             }
           }
 
-          for (const ep of candidateEndpoints) {
-            await paginateEndpoint(ep);
-            if (targetSongCount > 0 && collectedMap.size >= targetSongCount) break;
-          }
+          // Initial visual row harvest
+          harvestVisualRows();
 
-          // 7. Master Virtualizer & Continuous Deep Scroll Engine (Harvests 100% of rows directly from active feed)
+          // 4. Scroll Container Detection for Deep Virtual List Scanning
           const findScrollContainers = () => {
             const list = [];
             document.querySelectorAll('*').forEach(el => {
               try {
+                if (el.closest('footer, [class*="player" i], nav, header')) return;
                 const style = window.getComputedStyle(el);
                 const hasScroll = (style.overflowY === 'auto' || style.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 40;
                 if (hasScroll) list.push(el);
@@ -2186,57 +2109,159 @@ document.addEventListener('DOMContentLoaded', () => {
           };
 
           const scrollContainers = findScrollContainers();
-          let prevCount = 0;
-          let noChangeStreaks = 0;
-          const maxScrollSteps = 300;
+          const alreadyComplete = targetSongCount > 0 && collectedMap.size >= targetSongCount;
 
-          for (let step = 0; step < maxScrollSteps; step++) {
-            harvestDOM();
-            harvestReactTree();
+          if (!alreadyComplete) {
+            let prevCount = collectedMap.size;
+            let noChangeStreaks = 0;
+            const maxScrollSteps = isFilteredView ? 40 : 160;
 
-            // Scroll down incrementally to trigger virtual row rendering
-            scrollContainers.forEach(c => {
-              c.scrollTop += 1200;
-              if (c.scrollTop + c.clientHeight >= c.scrollHeight - 300) {
-                c.scrollTop = c.scrollHeight;
+            for (let step = 0; step < maxScrollSteps; step++) {
+              harvestVisualRows();
+
+              scrollContainers.forEach(c => {
+                c.scrollTop += 900;
+                if (c.scrollTop + c.clientHeight >= c.scrollHeight - 200) {
+                  c.scrollTop = c.scrollHeight;
+                }
+              });
+              window.scrollBy(0, 900);
+
+              await new Promise(r => setTimeout(r, 120));
+
+              harvestVisualRows();
+
+              if (targetSongCount > 0 && collectedMap.size >= targetSongCount) {
+                break;
               }
-            });
-            window.scrollBy(0, 1200);
 
-            await new Promise(r => setTimeout(r, 120));
-
-            harvestDOM();
-            harvestReactTree();
-
-            if (targetSongCount > 0 && collectedMap.size >= targetSongCount) {
-              break;
-            }
-
-            if (collectedMap.size > prevCount) {
-              noChangeStreaks = 0;
-              prevCount = collectedMap.size;
-            } else {
-              noChangeStreaks++;
-              if (noChangeStreaks >= 8) {
-                scrollContainers.forEach(c => { c.scrollTop = c.scrollHeight; });
-                window.scrollTo(0, document.body.scrollHeight);
-                await new Promise(r => setTimeout(r, 350));
-                harvestDOM();
-                harvestReactTree();
-                if (collectedMap.size === prevCount) {
-                  break; // True bottom of workspace reached!
+              if (collectedMap.size > prevCount) {
+                noChangeStreaks = 0;
+                prevCount = collectedMap.size;
+              } else {
+                noChangeStreaks++;
+                if (noChangeStreaks >= 5) {
+                  scrollContainers.forEach(c => { c.scrollTop = c.scrollHeight; });
+                  window.scrollTo(0, document.body.scrollHeight);
+                  await new Promise(r => setTimeout(r, 250));
+                  harvestVisualRows();
+                  if (collectedMap.size === prevCount) {
+                    break;
+                  }
                 }
               }
             }
+
+            scrollContainers.forEach(c => { c.scrollTop = 0; });
+            window.scrollTo(0, 0);
+            harvestVisualRows();
           }
 
-          // Smoothly restore scroll position back to top
-          scrollContainers.forEach(c => { c.scrollTop = 0; });
-          window.scrollTo(0, 0);
-          harvestDOM();
-          harvestReactTree();
+          // 5. Smart API Fallback (ONLY if NOT in a filtered view and DOM did not reach target count)
+          if (!isFilteredView && (targetSongCount === 0 || collectedMap.size < targetSongCount)) {
+            let authHeader = {};
+            try {
+              if (window.Clerk && window.Clerk.session) {
+                const token = await window.Clerk.session.getToken();
+                if (token) authHeader = { 'Authorization': `Bearer ${token}` };
+              }
+            } catch(e) {}
 
-          // 5. Extract Artist / Profile Name from Suno
+            if (!authHeader.Authorization) {
+              try {
+                for (let i = 0; i < localStorage.length; i++) {
+                  const k = localStorage.key(i);
+                  if (k.includes('token') || k.includes('jwt') || k.includes('auth') || k.includes('session')) {
+                    const val = localStorage.getItem(k);
+                    if (val && val.length > 20 && (val.startsWith('ey') || val.includes('eyJ'))) {
+                      const token = val.replace(/^["']|["']$/g, '');
+                      authHeader = { 'Authorization': `Bearer ${token}` };
+                      break;
+                    }
+                  }
+                }
+              } catch (e) {}
+            }
+
+            const candidateEndpoints = [];
+            if (workspaceUuid) {
+              candidateEndpoints.push({ name: 'Project Clips 1-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/project_clips/${workspaceUuid}/?page=${p + 1}` });
+              candidateEndpoints.push({ name: 'Projects Clips Subroute 1', getUrl: (p) => `https://studio-api.suno.ai/api/projects/${workspaceUuid}/clips?page=${p + 1}` });
+              candidateEndpoints.push({ name: 'Workspaces Clips 1', getUrl: (p) => `https://studio-api.suno.ai/api/workspaces/${workspaceUuid}/clips?page=${p + 1}` });
+              candidateEndpoints.push({ name: 'Playlist 1-Indexed', getUrl: (p) => `https://studio-api.suno.ai/api/playlist/${workspaceUuid}/?page=${p + 1}` });
+            } else {
+              candidateEndpoints.push({ name: 'Feed v2 Default', getUrl: (p) => `https://studio-api.suno.ai/api/feed/v2?page=${p}` });
+            }
+
+            for (const epObj of candidateEndpoints) {
+              let endpointWorked = false;
+              let consecutiveEmpty = 0;
+              let totalPages = 150;
+
+              for (let page = 0; page <= totalPages; page++) {
+                const epUrl = epObj.getUrl(page);
+                let pageSucceeded = false;
+
+                for (let attempt = 0; attempt < 2; attempt++) {
+                  try {
+                    const res = await fetch(epUrl, {
+                      credentials: 'include',
+                      headers: { ...authHeader }
+                    });
+
+                    if (res.status === 429) {
+                      await new Promise(r => setTimeout(r, 450));
+                      continue;
+                    }
+
+                    if (res.ok) {
+                      const data = await res.json();
+                      let list = [];
+                      if (data.project_clips && Array.isArray(data.project_clips)) {
+                        list = data.project_clips.map(p => p.clip || p).filter(Boolean);
+                      } else if (data.playlist_clips && Array.isArray(data.playlist_clips)) {
+                        list = data.playlist_clips.map(p => p.clip || p).filter(Boolean);
+                      } else if (data.clips && Array.isArray(data.clips)) {
+                        list = data.clips;
+                      } else if (Array.isArray(data)) {
+                        list = data.map(item => item.clip || item).filter(Boolean);
+                      }
+
+                      if (data.name && (!wsName || wsName === 'My Workspace')) wsName = data.name;
+                      if (data.title && (!wsName || wsName === 'My Workspace')) wsName = data.title;
+                      if (data.num_pages && typeof data.num_pages === 'number') {
+                        totalPages = Math.min(150, data.num_pages + 1);
+                      }
+                      if (data.total_clips && typeof data.total_clips === 'number' && data.total_clips > targetSongCount && !isFilteredView) {
+                        targetSongCount = data.total_clips;
+                      }
+
+                      if (list && list.length > 0) {
+                        list.forEach(addClip);
+                        pageSucceeded = true;
+                        endpointWorked = true;
+                        consecutiveEmpty = 0;
+                      }
+                      break;
+                    }
+                  } catch (err) {
+                    await new Promise(r => setTimeout(r, 200));
+                  }
+                }
+
+                if (!pageSucceeded) {
+                  consecutiveEmpty++;
+                  if (consecutiveEmpty >= 2) break;
+                }
+
+                if (targetSongCount > 0 && collectedMap.size >= targetSongCount) break;
+              }
+
+              if (endpointWorked) break;
+            }
+          }
+
+          // 6. Extract Artist / Profile Name from Suno
           let scannedArtist = '';
           try {
             if (window.Clerk && window.Clerk.user) {
@@ -2250,12 +2275,18 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           } catch(e) {}
 
-          return { items: Array.from(collectedMap.values()), wsName, scannedArtist };
+          return { 
+            items: Array.from(collectedMap.values()), 
+            wsName, 
+            scannedArtist,
+            isFilteredView,
+            targetSongCount
+          };
         }
       });
 
       if (results && results[0] && results[0].result) {
-        const { items, wsName, scannedArtist } = results[0].result;
+        const { items, wsName, scannedArtist, isFilteredView } = results[0].result;
         if (wsName) {
           currentWorkspaceName = wsName;
           if (workspaceNameDisplay) workspaceNameDisplay.textContent = `📁 ${wsName}`;
@@ -2293,13 +2324,16 @@ document.addEventListener('DOMContentLoaded', () => {
         const newCount = detectedTracks.filter(t => !t.isDownloaded).length;
         const savedCount = detectedTracks.filter(t => t.isDownloaded).length;
         if (scanStatus) {
-          scanStatus.textContent = `⚡ Ready! ${items.length} total tracks (${newCount} new ready for download)`;
+          const filterTag = isFilteredView ? ' (Active Filtered View)' : '';
+          scanStatus.textContent = `⚡ Ready! ${items.length} total tracks (${newCount} new ready for download)${filterTag}`;
         }
         if (distroAlbumTitle && (!distroAlbumTitle.value || distroAlbumTitle.value === 'Studio Masterpiece Vol 1')) {
           distroAlbumTitle.value = currentWorkspaceName;
         }
         try {
-          updateWorkspaceStats(currentWorkspaceName, items.length, savedCount);
+          if (!isFilteredView) {
+            updateWorkspaceStats(currentWorkspaceName, items.length, savedCount);
+          }
         } catch(e) {}
         try {
           enrichTrackMetadata(detectedTracks);
