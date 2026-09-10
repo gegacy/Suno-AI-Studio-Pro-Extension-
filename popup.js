@@ -1915,12 +1915,37 @@ document.addEventListener('DOMContentLoaded', () => {
           let isFilteredView = false;
 
           try {
-            // Detect active filter indicators (e.g. "Filters (3)", "Reset filters", active search)
-            const buttons = Array.from(document.querySelectorAll('button, a, div[role="button"], span'));
+            // Extract Workspace Name accurately (e.g. "Workspaces > VN /" -> "VN")
+            const allNodes = Array.from(document.querySelectorAll('div, span, p, a, h1, h2, h3'));
+            for (const el of allNodes) {
+              if (['SCRIPT', 'STYLE', 'SVG', 'PATH'].includes(el.tagName)) continue;
+              if (el.children && el.children.length > 5) continue;
+              const text = (el.textContent || '').trim();
+              if (/^workspaces\s*[>»/]/i.test(text) && text.length < 80) {
+                const cleaned = text
+                  .replace(/^workspaces\s*[>»/]\s*/i, '')
+                  .replace(/[/✎].*$/, '')
+                  .trim();
+                if (cleaned && cleaned.length >= 1 && cleaned.length < 40 && cleaned.toLowerCase() !== 'workspaces') {
+                  wsName = cleaned;
+                  break;
+                }
+              }
+            }
+
+            // Detect active filters accurately (e.g. "Filters (3)", active search text, or visible reset filters)
+            const buttons = Array.from(document.querySelectorAll('button, a, div[role="button"]'));
             for (const b of buttons) {
               const bText = (b.textContent || '').trim();
-              if (/filters?\s*\(\d+\)/i.test(bText) || /reset\s+filters?/i.test(bText) || /clear\s+filters?/i.test(bText)) {
+              if (/filters?\s*\(\s*([1-9]\d*)\s*\)/i.test(bText)) {
                 isFilteredView = true;
+                break;
+              }
+              if (/reset\s+filters?/i.test(bText) || /clear\s+filters?/i.test(bText)) {
+                if (b.offsetParent !== null && window.getComputedStyle(b).display !== 'none') {
+                  isFilteredView = true;
+                  break;
+                }
               }
             }
 
@@ -1928,41 +1953,43 @@ document.addEventListener('DOMContentLoaded', () => {
             for (const inp of searchInputs) {
               if (inp.value && inp.value.trim().length > 0) {
                 isFilteredView = true;
+                break;
               }
             }
 
-            // Direct check for "Reset filters" container which holds the exact song count right above it
-            const resetBtn = Array.from(document.querySelectorAll('button, div, span, p')).find(el => /reset\s+filters?/i.test((el.textContent || '').trim()));
-            if (resetBtn) {
-              isFilteredView = true;
-              let p = resetBtn.parentElement;
-              for (let i = 0; i < 4 && p; i++) {
-                const match = (p.textContent || '').match(/(\d+)\s+(?:songs?|tracks?)/i);
-                if (match && match[1]) {
-                  const num = parseInt(match[1]);
-                  if (num > 0) {
-                    targetSongCount = num;
-                    break;
+            // Find on-page song counter
+            function findOnPageSongCount() {
+              const resetBtns = Array.from(document.querySelectorAll('button, div, span, p, a')).filter(el => 
+                /reset\s+filters?/i.test((el.textContent || '').trim()) && el.offsetParent !== null
+              );
+              for (const rBtn of resetBtns) {
+                let p = rBtn.parentElement;
+                for (let i = 0; i < 4 && p; i++) {
+                  const m = (p.textContent || '').match(/(\d+)\s+(?:songs?|tracks?)/i);
+                  if (m && m[1]) {
+                    const n = parseInt(m[1]);
+                    if (n > 0) return n;
                   }
+                  p = p.parentElement;
                 }
-                p = p.parentElement;
               }
+
+              const mainEl = document.querySelector('main, [role="main"], [class*="content" i]') || document.body;
+              const candidates = mainEl.querySelectorAll('div, span, p');
+              for (const el of candidates) {
+                if (el.offsetParent === null) continue;
+                if (el.closest('aside, nav, [class*="sidebar" i], [class*="menu" i]')) continue;
+                const txt = (el.textContent || '').trim();
+                const m = txt.match(/^(\d+)\s+(?:songs?|tracks?)$/i);
+                if (m && m[1]) {
+                  const n = parseInt(m[1]);
+                  if (n > 0 && n < 5000) return n;
+                }
+              }
+              return 0;
             }
 
-            const allEls = document.querySelectorAll('header *, nav *, [class*="breadcrumb"] *, h1, h2, h3');
-            for (const el of allEls) {
-              const text = (el.textContent || '').trim();
-              if (text.includes('Workspaces') && (!wsName || wsName === 'My Workspace')) {
-                const cleaned = text
-                  .replace(/Workspaces/gi, '')
-                  .replace(/>/g, '')
-                  .replace(/✎/g, '')
-                  .trim();
-                if (cleaned && cleaned.length > 1 && cleaned.length < 50) {
-                  wsName = cleaned;
-                }
-              }
-            }
+            targetSongCount = findOnPageSongCount();
           } catch (e) {}
 
           const collectedMap = new Map();
@@ -1978,7 +2005,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (isFilteredView && targetSongCount > 0 && collectedMap.size >= targetSongCount) return;
 
             // If strictly scanning a workspace and clip has workspace_id, ensure match
-            if (workspaceUuid && !isFilteredView) {
+            if (workspaceUuid) {
               const clipWs = clip.project_id || clip.workspace_id || clip.project_uuid;
               if (clipWs && clipWs !== workspaceUuid) return;
             }
@@ -2157,23 +2184,9 @@ document.addEventListener('DOMContentLoaded', () => {
             for (let step = 0; step < maxScrollSteps; step++) {
               harvestVisualRows();
 
-              // Check if Reset filters counter has become visible during scroll
+              // Check if song counter has become visible during scroll
               if (targetSongCount === 0) {
-                const rBtn = Array.from(document.querySelectorAll('button, div, span, p')).find(el => /reset\s+filters?/i.test((el.textContent || '').trim()));
-                if (rBtn) {
-                  let p = rBtn.parentElement;
-                  for (let i = 0; i < 4 && p; i++) {
-                    const match = (p.textContent || '').match(/(\d+)\s+(?:songs?|tracks?)/i);
-                    if (match && match[1]) {
-                      const num = parseInt(match[1]);
-                      if (num > 0) {
-                        targetSongCount = num;
-                        break;
-                      }
-                    }
-                    p = p.parentElement;
-                  }
-                }
+                targetSongCount = findOnPageSongCount();
               }
 
               if (targetSongCount > 0 && collectedMap.size >= targetSongCount) {
