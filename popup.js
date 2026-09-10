@@ -1931,6 +1931,19 @@ document.addEventListener('DOMContentLoaded', () => {
               }
             }
 
+            // Direct check for "Reset filters" container which holds the exact song count right above it
+            const resetBtn = Array.from(document.querySelectorAll('button, div, span, p')).find(el => /reset\s+filters?/i.test((el.textContent || '').trim()));
+            if (resetBtn) {
+              isFilteredView = true;
+              const parent = resetBtn.parentElement;
+              if (parent) {
+                const match = (parent.textContent || '').match(/(\d+)\s+(?:songs?|tracks?)/i);
+                if (match && match[1]) {
+                  targetSongCount = parseInt(match[1]);
+                }
+              }
+            }
+
             const allEls = document.querySelectorAll('header *, nav *, [class*="breadcrumb"] *, h1, h2, h3, span, div, p');
             for (const el of allEls) {
               const text = (el.textContent || '').trim();
@@ -1945,12 +1958,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
               }
               // Detect "10 songs" / "416 songs" counter on page
-              const songMatch = text.match(/^(\d+)\s+(?:songs?|tracks?)$/i);
+              const songMatch = text.match(/(?:^|\b)(\d+)\s+(?:songs?|tracks?)(?:\b|$)/i);
               if (songMatch && songMatch[1]) {
                 const count = parseInt(songMatch[1]);
                 if (count > 0) {
                   if (isFilteredView) {
-                    targetSongCount = count;
+                    if (targetSongCount === 0 || count < targetSongCount) {
+                      targetSongCount = count;
+                    }
                   } else if (count > targetSongCount) {
                     targetSongCount = count;
                   }
@@ -1967,6 +1982,9 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!clip) return;
             const id = clip.id || clip.clip_id || clip.song_id || clip.uuid;
             if (!id || typeof id !== 'string' || id.length < 10 || collectedMap.has(id)) return;
+
+            // If in filtered view and targetSongCount is known, do not exceed it!
+            if (isFilteredView && targetSongCount > 0 && collectedMap.size >= targetSongCount) return;
 
             // If strictly scanning a workspace and clip has workspace_id, ensure match
             if (workspaceUuid && !isFilteredView) {
@@ -1991,9 +2009,31 @@ document.addEventListener('DOMContentLoaded', () => {
             });
           };
 
+          // Helper to check if element is inside excluded fixed bottom player, header, nav, or sidebars
+          function isInsideExcludedContainer(el) {
+            if (!el || !el.closest) return false;
+            if (el.closest('footer, header, nav, [class*="player" i], [data-testid*="player" i], [class*="playbar" i], [class*="playback" i], [aria-label*="player" i], [aria-label*="audio" i], [class*="sidebar" i], [class*="avatar" i], [class*="control" i]')) {
+              return true;
+            }
+            let curr = el;
+            while (curr && curr !== document.body && curr !== document.documentElement) {
+              try {
+                const style = window.getComputedStyle(curr);
+                if (style.position === 'fixed' || style.position === 'sticky') {
+                  const rect = curr.getBoundingClientRect();
+                  if (rect.bottom >= window.innerHeight - 35 || rect.top <= 10) {
+                    return true;
+                  }
+                }
+              } catch(e) {}
+              curr = curr.parentElement;
+            }
+            return false;
+          }
+
           // Helper to extract clip from React Fiber of a DOM element
           function extractClipFromNode(node) {
-            if (!node) return null;
+            if (!node || isInsideExcludedContainer(node)) return null;
             const rKey = Object.keys(node).find(k => k.startsWith('__reactFiber') || k.startsWith('__reactInternalInstance'));
             if (!rKey) return null;
             let curr = node[rKey];
@@ -2014,10 +2054,8 @@ document.addEventListener('DOMContentLoaded', () => {
           function harvestVisualRows() {
             const anchors = Array.from(document.querySelectorAll('img[src*="cdn1.suno.ai"], img[src*="image_"], img[src*="image.suno.ai"], img[src*="_next/image"], a[href*="/song/"]'));
             
-            // Exclude global player footer, header, navigation, and sidebar
-            const validAnchors = anchors.filter(a => {
-              return !a.closest('footer, [class*="player" i], [data-testid*="player" i], header, nav, [class*="avatar" i], [class*="sidebar" i]');
-            });
+            // Exclude global player footer, header, navigation, sidebar, and fixed audio bottom player
+            const validAnchors = anchors.filter(a => !isInsideExcludedContainer(a));
 
             // Group into visual rows sorted vertically
             const rowMap = new Map();
@@ -2034,6 +2072,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
               }
               const targetRow = row || a;
+              if (isInsideExcludedContainer(targetRow)) return;
               if (!rowMap.has(targetRow)) {
                 const rect = targetRow.getBoundingClientRect();
                 rowMap.set(targetRow, rect.top + window.scrollY);
@@ -2044,6 +2083,11 @@ document.addEventListener('DOMContentLoaded', () => {
             const sortedRows = Array.from(rowMap.keys()).sort((r1, r2) => rowMap.get(r1) - rowMap.get(r2));
 
             for (const row of sortedRows) {
+              if (isFilteredView && targetSongCount > 0 && collectedMap.size >= targetSongCount) {
+                break;
+              }
+              if (isInsideExcludedContainer(row)) continue;
+
               const clipFromFiber = extractClipFromNode(row);
               if (clipFromFiber) {
                 addClip(clipFromFiber);
@@ -2275,8 +2319,13 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           } catch(e) {}
 
+          let finalItems = Array.from(collectedMap.values());
+          if (isFilteredView && targetSongCount > 0 && finalItems.length > targetSongCount) {
+            finalItems = finalItems.slice(0, targetSongCount);
+          }
+
           return { 
-            items: Array.from(collectedMap.values()), 
+            items: finalItems, 
             wsName, 
             scannedArtist,
             isFilteredView,
@@ -2286,7 +2335,10 @@ document.addEventListener('DOMContentLoaded', () => {
       });
 
       if (results && results[0] && results[0].result) {
-        const { items, wsName, scannedArtist, isFilteredView } = results[0].result;
+        let { items, wsName, scannedArtist, isFilteredView, targetSongCount } = results[0].result;
+        if (isFilteredView && targetSongCount > 0 && items && items.length > targetSongCount) {
+          items = items.slice(0, targetSongCount);
+        }
         if (wsName) {
           currentWorkspaceName = wsName;
           if (workspaceNameDisplay) workspaceNameDisplay.textContent = `📁 ${wsName}`;
