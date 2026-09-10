@@ -1935,16 +1935,21 @@ document.addEventListener('DOMContentLoaded', () => {
             const resetBtn = Array.from(document.querySelectorAll('button, div, span, p')).find(el => /reset\s+filters?/i.test((el.textContent || '').trim()));
             if (resetBtn) {
               isFilteredView = true;
-              const parent = resetBtn.parentElement;
-              if (parent) {
-                const match = (parent.textContent || '').match(/(\d+)\s+(?:songs?|tracks?)/i);
+              let p = resetBtn.parentElement;
+              for (let i = 0; i < 4 && p; i++) {
+                const match = (p.textContent || '').match(/(\d+)\s+(?:songs?|tracks?)/i);
                 if (match && match[1]) {
-                  targetSongCount = parseInt(match[1]);
+                  const num = parseInt(match[1]);
+                  if (num > 0) {
+                    targetSongCount = num;
+                    break;
+                  }
                 }
+                p = p.parentElement;
               }
             }
 
-            const allEls = document.querySelectorAll('header *, nav *, [class*="breadcrumb"] *, h1, h2, h3, span, div, p');
+            const allEls = document.querySelectorAll('header *, nav *, [class*="breadcrumb"] *, h1, h2, h3');
             for (const el of allEls) {
               const text = (el.textContent || '').trim();
               if (text.includes('Workspaces') && (!wsName || wsName === 'My Workspace')) {
@@ -1955,20 +1960,6 @@ document.addEventListener('DOMContentLoaded', () => {
                   .trim();
                 if (cleaned && cleaned.length > 1 && cleaned.length < 50) {
                   wsName = cleaned;
-                }
-              }
-              // Detect "10 songs" / "416 songs" counter on page
-              const songMatch = text.match(/(?:^|\b)(\d+)\s+(?:songs?|tracks?)(?:\b|$)/i);
-              if (songMatch && songMatch[1]) {
-                const count = parseInt(songMatch[1]);
-                if (count > 0) {
-                  if (isFilteredView) {
-                    if (targetSongCount === 0 || count < targetSongCount) {
-                      targetSongCount = count;
-                    }
-                  } else if (count > targetSongCount) {
-                    targetSongCount = count;
-                  }
                 }
               }
             }
@@ -2012,16 +2003,19 @@ document.addEventListener('DOMContentLoaded', () => {
           // Helper to check if element is inside excluded fixed bottom player, header, nav, or sidebars
           function isInsideExcludedContainer(el) {
             if (!el || !el.closest) return false;
-            if (el.closest('footer, header, nav, [class*="player" i], [data-testid*="player" i], [class*="playbar" i], [class*="playback" i], [aria-label*="player" i], [aria-label*="audio" i], [class*="sidebar" i], [class*="avatar" i], [class*="control" i]')) {
+            if (el.closest('header, nav, aside, [class*="sidebar" i], [class*="avatar" i]')) {
+              return true;
+            }
+            if (el.closest('footer, [data-testid*="player" i], [class*="playbar" i], [class*="playback" i], [aria-label*="player" i], [aria-label*="audio" i]')) {
               return true;
             }
             let curr = el;
             while (curr && curr !== document.body && curr !== document.documentElement) {
               try {
                 const style = window.getComputedStyle(curr);
-                if (style.position === 'fixed' || style.position === 'sticky') {
+                if (style.position === 'fixed') {
                   const rect = curr.getBoundingClientRect();
-                  if (rect.bottom >= window.innerHeight - 35 || rect.top <= 10) {
+                  if (rect.bottom >= window.innerHeight - 10 && rect.height > 0 && rect.height <= 140) {
                     return true;
                   }
                 }
@@ -2163,6 +2157,29 @@ document.addEventListener('DOMContentLoaded', () => {
             for (let step = 0; step < maxScrollSteps; step++) {
               harvestVisualRows();
 
+              // Check if Reset filters counter has become visible during scroll
+              if (targetSongCount === 0) {
+                const rBtn = Array.from(document.querySelectorAll('button, div, span, p')).find(el => /reset\s+filters?/i.test((el.textContent || '').trim()));
+                if (rBtn) {
+                  let p = rBtn.parentElement;
+                  for (let i = 0; i < 4 && p; i++) {
+                    const match = (p.textContent || '').match(/(\d+)\s+(?:songs?|tracks?)/i);
+                    if (match && match[1]) {
+                      const num = parseInt(match[1]);
+                      if (num > 0) {
+                        targetSongCount = num;
+                        break;
+                      }
+                    }
+                    p = p.parentElement;
+                  }
+                }
+              }
+
+              if (targetSongCount > 0 && collectedMap.size >= targetSongCount) {
+                break;
+              }
+
               scrollContainers.forEach(c => {
                 c.scrollTop += 900;
                 if (c.scrollTop + c.clientHeight >= c.scrollHeight - 200) {
@@ -2184,10 +2201,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 prevCount = collectedMap.size;
               } else {
                 noChangeStreaks++;
-                if (noChangeStreaks >= 5) {
+                if (noChangeStreaks >= 4) {
                   scrollContainers.forEach(c => { c.scrollTop = c.scrollHeight; });
                   window.scrollTo(0, document.body.scrollHeight);
-                  await new Promise(r => setTimeout(r, 250));
+                  await new Promise(r => setTimeout(r, 200));
                   harvestVisualRows();
                   if (collectedMap.size === prevCount) {
                     break;
