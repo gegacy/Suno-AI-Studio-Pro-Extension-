@@ -328,19 +328,65 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  function updateWorkspaceStats(wsName, total, saved) {
-    if (!wsName) return;
+  function updateWorkspaceStats(wsName, total, saved, wsId = '') {
+    if (!wsName || wsName === 'Suno_Workspace') return;
     chrome.storage.local.get(['suno_workspaces_stats'], (res) => {
       const stats = (res && res.suno_workspaces_stats) || {};
       const cleanName = wsName.trim();
+      const existing = stats[cleanName] || {};
+      const finalTotal = Math.max(total || 0, existing.totalSongs || 0);
+      const finalSaved = saved !== undefined ? Math.max(saved, existing.savedCount || 0) : (existing.savedCount || 0);
       stats[cleanName] = {
+        id: wsId || existing.id || '',
         name: cleanName,
-        totalSongs: total || 0,
-        savedCount: saved || 0,
-        isDone: total > 0 && saved >= total,
+        totalSongs: finalTotal,
+        savedCount: finalSaved,
+        isDone: finalTotal > 0 && finalSaved >= finalTotal,
         lastUpdated: Date.now()
       };
-      chrome.storage.local.set({ suno_workspaces_stats: stats });
+      chrome.storage.local.set({ suno_workspaces_stats: stats }, () => {
+        loadWorkspacesFromStorage();
+      });
+    });
+  }
+
+  function loadWorkspacesFromStorage() {
+    chrome.storage.local.get(['suno_workspaces_stats', 'suno_downloaded_ids'], (res) => {
+      const stats = (res && res.suno_workspaces_stats) || {};
+      if (res && Array.isArray(res.suno_downloaded_ids)) {
+        downloadedUuidSet = new Set(res.suno_downloaded_ids);
+      }
+      const list = [];
+      for (const key of Object.keys(stats)) {
+        const item = stats[key];
+        if (item && item.name && item.name !== 'Suno_Workspace') {
+          let totalSongs = item.totalSongs || 0;
+          let savedCount = item.savedCount || 0;
+          if (currentWorkspaceName && item.name.toLowerCase() === currentWorkspaceName.toLowerCase() && detectedTracks.length > 0) {
+            const liveSaved = detectedTracks.filter(t => t.isDownloaded || (t.uuid && downloadedUuidSet.has(t.uuid))).length;
+            if (liveSaved > savedCount) savedCount = liveSaved;
+            totalSongs = Math.max(totalSongs, detectedTracks.length);
+          }
+          const isDone = totalSongs > 0 && savedCount >= totalSongs;
+          const pendingCount = Math.max(0, totalSongs - savedCount);
+          const percent = totalSongs > 0 ? Math.min(100, Math.round((savedCount / totalSongs) * 100)) : 0;
+          list.push({
+            id: item.id || '',
+            name: item.name,
+            totalSongs,
+            savedCount,
+            pendingCount,
+            percent,
+            isDone
+          });
+        }
+      }
+      list.sort((a, b) => {
+        if (a.isDone !== b.isDone) return a.isDone ? 1 : -1;
+        return a.name.localeCompare(b.name);
+      });
+      detectedWorkspaces = list;
+      renderWorkspacesHub();
     });
   }
 
@@ -505,6 +551,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (result && result.hasOwnProperty('suno_distro_title_case')) {
           if (distroTitleCaseCb) distroTitleCaseCb.checked = result.suno_distro_title_case;
         }
+        loadWorkspacesFromStorage();
         resolve();
       });
     });
@@ -513,7 +560,12 @@ document.addEventListener('DOMContentLoaded', () => {
   function markUuidAsDownloaded(uuid) {
     if (!uuid) return;
     downloadedUuidSet.add(uuid);
-    chrome.storage.local.set({ suno_downloaded_ids: Array.from(downloadedUuidSet) });
+    chrome.storage.local.set({ suno_downloaded_ids: Array.from(downloadedUuidSet) }, () => {
+      if (detectedTracks && detectedTracks.length > 0 && currentWorkspaceName) {
+        const saved = detectedTracks.filter(t => t.isDownloaded || (t.uuid && downloadedUuidSet.has(t.uuid))).length;
+        updateWorkspaceStats(currentWorkspaceName, detectedTracks.length, saved);
+      }
+    });
   }
 
   // Universal Sanitizer to purge all "Suno", "AI", and "unknown" tags from files & metadata
@@ -1563,7 +1615,7 @@ document.addEventListener('DOMContentLoaded', () => {
   async function scanAllWorkspacesStatus() {
     if (wsScanAllBtn) wsScanAllBtn.disabled = true;
     if (wsHubSummaryBadge) wsHubSummaryBadge.textContent = '⏳ Scanning...';
-    if (workspacesHubList) {
+    if (workspacesHubList && detectedWorkspaces.length === 0) {
       workspacesHubList.innerHTML = '<div style="font-size:11px; color:#2ed573; text-align:center; padding:12px;">⚡ Scanning all Suno Workspaces & checking completion...</div>';
     }
 
@@ -1581,6 +1633,29 @@ document.addEventListener('DOMContentLoaded', () => {
         func: async () => {
           const wsList = [];
           const seenTitles = new Set();
+
+          const addWs = (id, name, totalSongs, source) => {
+            if (!name) return;
+            let clean = name
+              .replace(/create new workspace/gi, '')
+              .replace(/\b\d+\s*(?:songs?|tracks?|clips?|items?)\b/gi, '')
+              .replace(/[>»/✎›]/g, ' ')
+              .trim();
+            if (!clean || clean.length < 1 || clean.length > 50 || /^(workspace)$/i.test(clean)) return;
+            const key = clean.toLowerCase();
+            if (seenTitles.has(key)) {
+              const existing = wsList.find(w => w.name.toLowerCase() === key);
+              if (existing) {
+                if (totalSongs > 0 && (existing.totalSongs === 0 || totalSongs > existing.totalSongs)) {
+                  existing.totalSongs = totalSongs;
+                }
+                if (id && !existing.id) existing.id = id;
+              }
+              return;
+            }
+            seenTitles.add(key);
+            wsList.push({ id: id || '', name: clean, totalSongs: parseInt(totalSongs) || 0, source });
+          };
 
           // 1. Try Suno API endpoints
           let authHeader = {};
@@ -1621,13 +1696,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 const items = Array.isArray(json) ? json : (json.projects || json.workspaces || json.items || []);
                 if (items && items.length > 0) {
                   items.forEach(item => {
-                    const name = item.name || item.title || 'Workspace';
+                    const name = item.name || item.title || '';
                     const id = item.id || item.project_id || item.uuid || '';
                     const totalSongs = parseInt(item.num_clips || item.clip_count || item.total_clips || (item.clips ? item.clips.length : 0)) || 0;
-                    if (!seenTitles.has(name.toLowerCase())) {
-                      seenTitles.add(name.toLowerCase());
-                      wsList.push({ id, name, totalSongs, source: 'api' });
-                    }
+                    addWs(id, name, totalSongs, 'api');
                   });
                   break;
                 }
@@ -1635,50 +1707,60 @@ document.addEventListener('DOMContentLoaded', () => {
             } catch(e) {}
           }
 
-          // 2. Comprehensive DOM Harvesting (scans visible workspaces list rows)
+          // 2. Comprehensive DOM Harvesting
+          // A. Scan links targeting workspaces or projects (sidebar & menus)
           try {
-            const allElements = document.querySelectorAll('div, a, li, section');
-            allElements.forEach(el => {
-              const text = el.textContent || '';
-              const match = text.match(/(\d+)\s+Songs/i);
-              if (match) {
-                const songCount = parseInt(match[1]) || 0;
-                const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-                let cardTitle = '';
+            const wsLinks = document.querySelectorAll('a[href*="/workspace/"], a[href*="/project/"], a[href*="/playlist/"]');
+            wsLinks.forEach(link => {
+              const idMatch = link.href.match(/(?:workspace|project|playlist|wid)[/=]([a-f0-9-]+)/i);
+              const wsId = idMatch ? idMatch[1] : '';
+              let count = 0;
+              const countMatch = (link.textContent || '').match(/(\d+)\s*(?:songs?|tracks?|clips?)/i) ||
+                                 (link.parentElement?.textContent || '').match(/(\d+)\s*(?:songs?|tracks?|clips?)/i);
+              if (countMatch) count = parseInt(countMatch[1]);
+              addWs(wsId, link.textContent, count, 'dom_link');
+            });
+          } catch(e) {}
 
-                if (lines.length >= 2) {
-                  cardTitle = lines[0];
-                } else {
-                  const titleEl = el.querySelector('h1, h2, h3, h4, h5, h6, [class*="title"], [class*="name"], span, div');
-                  if (titleEl) cardTitle = titleEl.textContent.trim();
+          // B. Scan workspace cards on the page (e.g. /workspaces gallery)
+          try {
+            const cards = document.querySelectorAll('[data-testid*="workspace" i], [class*="workspace" i], [class*="project" i], [class*="card" i], li');
+            cards.forEach(card => {
+              const txt = card.textContent || '';
+              const countMatch = txt.match(/(\d+)\s*(?:songs?|tracks?|clips?)/i);
+              if (countMatch) {
+                const count = parseInt(countMatch[1]);
+                const link = card.querySelector('a[href*="/workspace/"], a[href*="/project/"]') || card.closest('a');
+                let wsId = '';
+                if (link && link.href) {
+                  const m = link.href.match(/(?:workspace|project|wid)[/=]([a-f0-9-]+)/i);
+                  if (m) wsId = m[1];
                 }
-
-                cardTitle = cardTitle
-                  .replace(/\b\d+\s+Songs.*$/i, '')
-                  .replace(/Create new workspace/i, '')
-                  .replace(/Archived/i, '')
-                  .replace(/✎/g, '')
-                  .trim();
-
-                if (cardTitle && cardTitle.length > 1 && cardTitle.length < 50 && !seenTitles.has(cardTitle.toLowerCase())) {
-                  seenTitles.add(cardTitle.toLowerCase());
-                  
-                  const link = el.closest('a') || el.querySelector('a');
-                  let wsId = '';
-                  if (link && link.href) {
-                    const idMatch = link.href.match(/(?:workspace|project|wid)[/=]([a-f0-9-]+)/i);
-                    if (idMatch) wsId = idMatch[1];
-                  }
-
-                  wsList.push({
-                    id: wsId,
-                    name: cardTitle,
-                    totalSongs: songCount,
-                    source: 'dom'
-                  });
-                }
+                const titleEl = card.querySelector('h1, h2, h3, h4, h5, [class*="title" i], [class*="name" i], strong, span');
+                const title = titleEl ? titleEl.textContent : txt.split(/\r?\n/)[0];
+                addWs(wsId, title, count, 'dom_card');
               }
             });
+          } catch(e) {}
+
+          // C. Active workspace from breadcrumbs / header if currently inside one
+          try {
+            const pageUrl = window.location.href;
+            if (pageUrl.includes('/workspace/') || pageUrl.includes('/project/')) {
+              const idMatch = pageUrl.match(/(?:workspace|project)[/]([a-f0-9-]+)/i);
+              const activeId = idMatch ? idMatch[1] : '';
+              const allNodes = Array.from(document.querySelectorAll('div, span, p, a, h1, h2, h3, nav'));
+              for (const el of allNodes) {
+                if (['SCRIPT', 'STYLE', 'SVG', 'PATH'].includes(el.tagName)) continue;
+                const txt = (el.textContent || '').trim();
+                if (/workspaces/i.test(txt) && txt.length < 80) {
+                  const mCount = txt.match(/(\d+)\s*(?:songs?|tracks?)/i);
+                  const count = mCount ? parseInt(mCount[1]) : 0;
+                  addWs(activeId, txt, count, 'active_page');
+                  break;
+                }
+              }
+            }
           } catch(e) {}
 
           return wsList;
@@ -1686,47 +1768,86 @@ document.addEventListener('DOMContentLoaded', () => {
       });
 
       const rawWorkspaces = (results && results[0] && results[0].result) ? results[0].result : [];
-      
+
       chrome.storage.local.get(['suno_workspaces_stats', 'suno_downloaded_ids'], (storageRes) => {
         const statsMap = (storageRes && storageRes.suno_workspaces_stats) || {};
         if (storageRes && Array.isArray(storageRes.suno_downloaded_ids)) {
           downloadedUuidSet = new Set(storageRes.suno_downloaded_ids);
         }
 
-        detectedWorkspaces = rawWorkspaces.map(ws => {
-          const wsNameNorm = (ws.name || '').trim().toLowerCase();
-          const currentWsNorm = (currentWorkspaceName || '').trim().toLowerCase();
-          
-          let savedCount = 0;
-          let totalSongs = ws.totalSongs || 0;
+        const mergedMap = new Map();
 
-          // 1. Live match if this is the currently active workspace in extension memory
-          if ((wsNameNorm === currentWsNorm || wsNameNorm.includes(currentWsNorm) || currentWsNorm.includes(wsNameNorm)) && detectedTracks.length > 0) {
-            savedCount = detectedTracks.filter(t => t.isDownloaded || (t.uuid && downloadedUuidSet.has(t.uuid))).length;
-            if (totalSongs === 0) totalSongs = detectedTracks.length;
-            // Update storage cache for this workspace
-            updateWorkspaceStats(ws.name, totalSongs, savedCount);
-          } else if (statsMap[ws.name] || (ws.id && statsMap[ws.id])) {
-            // 2. Verified stats from storage history
-            const stored = statsMap[ws.name] || (ws.id && statsMap[ws.id]);
-            savedCount = stored.savedCount || 0;
-            if (stored.totalSongs > totalSongs) totalSongs = stored.totalSongs;
+        // 1. Restore all existing workspaces from storage
+        for (const k of Object.keys(statsMap)) {
+          const item = statsMap[k];
+          if (item && item.name && item.name !== 'Suno_Workspace') {
+            mergedMap.set(item.name.toLowerCase(), {
+              id: item.id || '',
+              name: item.name,
+              totalSongs: item.totalSongs || 0,
+              savedCount: item.savedCount || 0
+            });
           }
+        }
 
-          const isDone = totalSongs > 0 && savedCount >= totalSongs;
-          const pendingCount = Math.max(0, totalSongs - savedCount);
-          const percent = totalSongs > 0 ? Math.min(100, Math.round((savedCount / totalSongs) * 100)) : 0;
+        // 2. Add or update with discovered raw workspaces from API/DOM
+        for (const ws of rawWorkspaces) {
+          if (!ws || !ws.name || ws.name === 'Suno_Workspace') continue;
+          const k = ws.name.toLowerCase();
+          const existing = mergedMap.get(k) || {};
+          const total = Math.max(ws.totalSongs || 0, existing.totalSongs || 0);
+          mergedMap.set(k, {
+            id: ws.id || existing.id || '',
+            name: ws.name,
+            totalSongs: total,
+            savedCount: existing.savedCount || 0
+          });
+        }
 
-          return {
-            ...ws,
-            totalSongs,
-            savedCount,
+        // 3. Sync live extension memory for active workspace
+        if (currentWorkspaceName && currentWorkspaceName !== 'Suno_Workspace') {
+          const k = currentWorkspaceName.toLowerCase();
+          const existing = mergedMap.get(k) || {};
+          const liveSaved = detectedTracks.filter(t => t.isDownloaded || (t.uuid && downloadedUuidSet.has(t.uuid))).length;
+          const liveTotal = Math.max(detectedTracks.length, existing.totalSongs || 0);
+          const finalSaved = Math.max(liveSaved, existing.savedCount || 0);
+          mergedMap.set(k, {
+            id: existing.id || '',
+            name: currentWorkspaceName,
+            totalSongs: liveTotal,
+            savedCount: finalSaved
+          });
+        }
+
+        // 4. Build output list and update persistent storage
+        const newStatsObj = {};
+        const list = [];
+        for (const [_, ws] of mergedMap) {
+          const isDone = ws.totalSongs > 0 && ws.savedCount >= ws.totalSongs;
+          const pendingCount = Math.max(0, ws.totalSongs - ws.savedCount);
+          const percent = ws.totalSongs > 0 ? Math.min(100, Math.round((ws.savedCount / ws.totalSongs) * 100)) : 0;
+          const fullEntry = {
+            id: ws.id,
+            name: ws.name,
+            totalSongs: ws.totalSongs,
+            savedCount: ws.savedCount,
             pendingCount,
             percent,
-            isDone
+            isDone,
+            lastUpdated: Date.now()
           };
+          newStatsObj[ws.name] = fullEntry;
+          list.push(fullEntry);
+        }
+
+        chrome.storage.local.set({ suno_workspaces_stats: newStatsObj });
+
+        list.sort((a, b) => {
+          if (a.isDone !== b.isDone) return a.isDone ? 1 : -1;
+          return a.name.localeCompare(b.name);
         });
 
+        detectedWorkspaces = list;
         renderWorkspacesHub();
         if (wsScanAllBtn) wsScanAllBtn.disabled = false;
       });
@@ -1915,14 +2036,19 @@ document.addEventListener('DOMContentLoaded', () => {
           let isFilteredView = false;
 
           try {
-            // Extract Workspace Name accurately (e.g. "Workspaces > female sad /" -> "female sad")
+            // Extract Workspace Name accurately (e.g. "Workspaces > female sad / 234 Songs" -> "female sad")
             const allNodes = Array.from(document.querySelectorAll('div, span, p, a, h1, h2, h3, nav'));
             for (const el of allNodes) {
               if (['SCRIPT', 'STYLE', 'SVG', 'PATH'].includes(el.tagName)) continue;
               const txt = (el.textContent || '').trim();
               if (/workspaces/i.test(txt) && txt.length < 80) {
+                const countMatch = txt.match(/(\d+)\s*(?:songs?|tracks?)/i);
+                if (countMatch && countMatch[1] && targetSongCount === 0) {
+                  targetSongCount = parseInt(countMatch[1]);
+                }
                 const cleaned = txt
                   .replace(/workspaces/gi, '')
+                  .replace(/\b\d+\s*(?:songs?|tracks?|clips?|items?)\b/gi, '')
                   .replace(/[>»/✎›]/g, ' ')
                   .trim();
                 if (cleaned && cleaned.length >= 1 && cleaned.length < 40 && !/^(my workspace|workspace)$/i.test(cleaned)) {
@@ -1939,9 +2065,27 @@ document.addEventListener('DOMContentLoaded', () => {
               );
               if (saveToEl) {
                 const p = saveToEl.parentElement || saveToEl;
-                const name = (p.textContent || '').replace(/save\s+to\.{0,3}/gi, '').replace(/[>»/✎›]/g, ' ').trim();
+                const name = (p.textContent || '')
+                  .replace(/save\s+to\.{0,3}/gi, '')
+                  .replace(/\b\d+\s*(?:songs?|tracks?|clips?|items?)\b/gi, '')
+                  .replace(/[>»/✎›]/g, ' ')
+                  .trim();
                 if (name && name.length >= 1 && name.length < 40 && !/^(my workspace|workspace)$/i.test(name)) {
                   wsName = name;
+                }
+              }
+            }
+
+            // Fallback 2: Check heading on active workspace page
+            if (!wsName || wsName === 'My Workspace') {
+              const heading = document.querySelector('main h1, main h2, [role="main"] h1, [role="main"] h2');
+              if (heading) {
+                const hTxt = (heading.textContent || '')
+                  .replace(/\b\d+\s*(?:songs?|tracks?|clips?|items?)\b/gi, '')
+                  .replace(/[>»/✎›]/g, ' ')
+                  .trim();
+                if (hTxt && hTxt.length >= 1 && hTxt.length < 40 && !/^(workspaces|explore|create|library)$/i.test(hTxt)) {
+                  wsName = hTxt;
                 }
               }
             }
@@ -2374,13 +2518,14 @@ document.addEventListener('DOMContentLoaded', () => {
             wsName, 
             scannedArtist,
             isFilteredView,
-            targetSongCount
+            targetSongCount,
+            workspaceUuid
           };
         }
       });
 
       if (results && results[0] && results[0].result) {
-        let { items, wsName, scannedArtist, isFilteredView, targetSongCount } = results[0].result;
+        let { items, wsName, scannedArtist, isFilteredView, targetSongCount, workspaceUuid } = results[0].result;
         if (isFilteredView && targetSongCount > 0 && items && items.length > targetSongCount) {
           items = items.slice(0, targetSongCount);
         }
@@ -2428,9 +2573,8 @@ document.addEventListener('DOMContentLoaded', () => {
           distroAlbumTitle.value = currentWorkspaceName;
         }
         try {
-          if (!isFilteredView) {
-            updateWorkspaceStats(currentWorkspaceName, items.length, savedCount);
-          }
+          const recordedTotal = (targetSongCount > 0) ? targetSongCount : items.length;
+          updateWorkspaceStats(currentWorkspaceName, recordedTotal, savedCount, workspaceUuid || '');
         } catch(e) {}
         try {
           enrichTrackMetadata(detectedTracks);
