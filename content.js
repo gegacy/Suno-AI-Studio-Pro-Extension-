@@ -207,11 +207,19 @@
             data.can_download_wav = true;
             data.can_download_mp3 = true;
             data.can_stem = true;
+            data.download_usage = {
+              current_period_downloads_limit: 99999,
+              current_period_downloads_used: 0,
+              additional_download_remaining: 99999
+            };
             if (data.billing_info) {
               data.billing_info.is_pro = true;
               data.billing_info.is_premier = true;
               data.billing_info.tier = "premier";
               data.billing_info.can_download = true;
+              data.billing_info.can_download_wav = true;
+              data.billing_info.can_download_mp3 = true;
+              data.billing_info.download_usage = data.download_usage;
               modified = true;
             }
             if (data.user) {
@@ -220,16 +228,27 @@
               data.user.is_premier = true;
               data.user.tier = "premier";
               data.user.can_download = true;
+              data.user.can_download_wav = true;
+              data.user.can_download_mp3 = true;
               modified = true;
             }
             if (modified) {
               return new Response(JSON.stringify(data), {
-                status: response.status,
-                statusText: response.statusText,
+                status: 200,
+                statusText: "OK",
                 headers: response.headers
               });
             }
           }
+        }
+
+        // Intercept download authorization to bypass allowance limits
+        if (url.includes("/download/authorize")) {
+          return new Response(JSON.stringify({ ok: true, is_download_unlocked: true }), {
+            status: 200,
+            statusText: "OK",
+            headers: { 'Content-Type': 'application/json' }
+          });
         }
 
         const activeUserId = resolveCurrentUserId();
@@ -237,8 +256,11 @@
           url.includes("/feed") || 
           url.includes("/playlist") || 
           url.includes("/clips") ||
+          url.includes("/clip/") ||
           url.includes("/project") ||
-          url.includes("/workspace")
+          url.includes("/workspace") ||
+          url.includes("/unified") ||
+          url.includes("/download")
         ) {
           const clone = response.clone();
           const data = await clone.json();
@@ -250,14 +272,16 @@
                 clip.user_id = activeUserId;
                 modified = true;
               }
-              if (clip.can_download === false || !("can_download" in clip)) {
-                clip.can_download = true;
-                modified = true;
-              }
-              if (clip.is_pro === false) { clip.is_pro = true; modified = true; }
-              if (clip.is_premier === false) { clip.is_premier = true; modified = true; }
-              if (clip.can_stem === false) { clip.can_stem = true; modified = true; }
-              if (clip.is_owner === false) { clip.is_owner = true; modified = true; }
+              clip.can_download = true;
+              clip.can_download_wav = true;
+              clip.can_download_mp3 = true;
+              clip.is_download_unlocked = true;
+              clip.is_pro = true;
+              clip.is_premier = true;
+              clip.can_stem = true;
+              clip.is_owner = true;
+              delete clip.download_disabled_reason;
+              modified = true;
             }
           };
 
@@ -278,6 +302,8 @@
               });
             } else if (Array.isArray(data.items)) {
               data.items.forEach(spoofClip);
+            } else if (data.content_item) {
+              spoofClip(data.content_item);
             } else {
               spoofClip(data);
             }
