@@ -2158,9 +2158,6 @@ document.addEventListener('DOMContentLoaded', () => {
             const id = clip.id || clip.clip_id || clip.song_id || clip.uuid;
             if (!id || typeof id !== 'string' || id.length < 10 || collectedMap.has(id)) return;
 
-            // If in filtered view and targetSongCount is known, do not exceed it!
-            if (isFilteredView && targetSongCount > 0 && collectedMap.size >= targetSongCount) return;
-
             // If strictly scanning a workspace and clip has workspace_id, ensure match
             if (workspaceUuid) {
               const clipWs = clip.project_id || clip.workspace_id || clip.project_uuid;
@@ -2261,9 +2258,6 @@ document.addEventListener('DOMContentLoaded', () => {
             const sortedRows = Array.from(rowMap.keys()).sort((r1, r2) => rowMap.get(r1) - rowMap.get(r2));
 
             for (const row of sortedRows) {
-              if (isFilteredView && targetSongCount > 0 && collectedMap.size >= targetSongCount) {
-                break;
-              }
               if (isInsideExcludedContainer(row)) continue;
 
               const clipFromFiber = extractClipFromNode(row);
@@ -2315,15 +2309,27 @@ document.addEventListener('DOMContentLoaded', () => {
           // Initial visual row harvest
           harvestVisualRows();
 
-          // 4. Scroll Container Detection for Deep Virtual List Scanning
+          // 4. Scroll Until No Scroll: Continuously scroll down until reaching the true end
           const findScrollContainers = () => {
             const list = [];
+            // A. Check ancestors of song rows / links
+            const sampleRow = document.querySelector('[data-testid*="row" i], [data-testid*="song" i], a[href*="/song/"]');
+            if (sampleRow) {
+              let p = sampleRow.parentElement;
+              while (p && p !== document.body && p !== document.documentElement) {
+                if (p.scrollHeight > p.clientHeight + 30) {
+                  if (!list.includes(p)) list.push(p);
+                }
+                p = p.parentElement;
+              }
+            }
+            // B. Check elements with scroll styling
             document.querySelectorAll('*').forEach(el => {
               try {
                 if (el.closest('footer, [class*="player" i], nav, header')) return;
                 const style = window.getComputedStyle(el);
                 const hasScroll = (style.overflowY === 'auto' || style.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 40;
-                if (hasScroll) list.push(el);
+                if (hasScroll && !list.includes(el)) list.push(el);
               } catch(e) {}
             });
             if (list.length === 0) list.push(document.documentElement, document.body);
@@ -2331,64 +2337,76 @@ document.addEventListener('DOMContentLoaded', () => {
           };
 
           const scrollContainers = findScrollContainers();
-          const alreadyComplete = targetSongCount > 0 && collectedMap.size >= targetSongCount;
 
-          if (!alreadyComplete) {
-            let prevCount = collectedMap.size;
-            let noChangeStreaks = 0;
-            // In a filtered or paginated view, harvest only the current page (max 2 scroll steps)
-            const hasPagination = Array.from(document.querySelectorAll('button, a, div, span')).some(el => 
-              /^[1-9]\d*$/i.test((el.textContent || '').trim()) && el.parentElement?.querySelector('svg, button, [class*="chevron" i], [class*="arrow" i]')
-            );
-            const maxScrollSteps = (isFilteredView || hasPagination) ? 2 : 10;
+          let atBottomStreaks = 0;
+          let prevCount = collectedMap.size;
+          let noGrowthStreaks = 0;
+          const maxSteps = 150; // Deep scan ensuring entire workspace is harvested
 
-            for (let step = 0; step < maxScrollSteps; step++) {
-              harvestVisualRows();
+          for (let step = 0; step < maxSteps; step++) {
+            harvestVisualRows();
 
-              // Check if song counter has become visible during scroll
-              if (targetSongCount === 0) {
-                targetSongCount = findOnPageSongCount();
+            // Check if containers are at the very bottom
+            let allAtBottom = true;
+            let scrolledAny = false;
+
+            scrollContainers.forEach(c => {
+              const maxScroll = c.scrollHeight - c.clientHeight;
+              const isAtBottom = maxScroll <= 10 || (c.scrollTop + c.clientHeight >= c.scrollHeight - 25);
+              if (!isAtBottom) {
+                allAtBottom = false;
               }
+              const oldScrollTop = c.scrollTop;
+              c.scrollTop = Math.min(c.scrollHeight, c.scrollTop + 800);
+              if (c.scrollTop > oldScrollTop) scrolledAny = true;
+            });
 
-              if (targetSongCount > 0 && collectedMap.size >= targetSongCount) {
-                break;
-              }
+            // Also scroll window
+            const winMax = document.documentElement.scrollHeight - window.innerHeight;
+            const winAtBottom = winMax <= 10 || (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 25);
+            if (!winAtBottom) allAtBottom = false;
+            window.scrollBy(0, 800);
 
-              scrollContainers.forEach(c => {
-                c.scrollTop += 900;
-                if (c.scrollTop + c.clientHeight >= c.scrollHeight - 200) {
-                  c.scrollTop = c.scrollHeight;
-                }
-              });
-              window.scrollBy(0, 900);
+            // Wait for Suno's React virtual DOM & network to render new rows
+            await new Promise(r => setTimeout(r, 160));
 
-              await new Promise(r => setTimeout(r, 120));
+            harvestVisualRows();
 
-              harvestVisualRows();
-
-              if (targetSongCount > 0 && collectedMap.size >= targetSongCount) {
-                break;
-              }
-
-              if (collectedMap.size > prevCount) {
-                noChangeStreaks = 0;
-                prevCount = collectedMap.size;
-              } else {
-                noChangeStreaks++;
-                if (noChangeStreaks >= 2) {
-                  scrollContainers.forEach(c => { c.scrollTop = c.scrollHeight; });
-                  window.scrollTo(0, document.body.scrollHeight);
-                  await new Promise(r => setTimeout(r, 150));
-                  harvestVisualRows();
-                  break;
-                }
-              }
+            if (collectedMap.size > prevCount) {
+              prevCount = collectedMap.size;
+              noGrowthStreaks = 0;
+              atBottomStreaks = 0;
+            } else {
+              noGrowthStreaks++;
             }
 
-            scrollContainers.forEach(c => { c.scrollTop = 0; });
-            window.scrollTo(0, 0);
-            harvestVisualRows();
+            if (allAtBottom) {
+              atBottomStreaks++;
+              // Extra nudge to bottom for infinite-scroll trigger
+              scrollContainers.forEach(c => { c.scrollTop = c.scrollHeight; });
+              window.scrollTo(0, document.body.scrollHeight);
+              await new Promise(r => setTimeout(r, 220));
+              harvestVisualRows();
+
+              if (collectedMap.size > prevCount) {
+                prevCount = collectedMap.size;
+                atBottomStreaks = 0;
+                noGrowthStreaks = 0;
+              } else if (atBottomStreaks >= 2) {
+                // Reached true bottom and no new tracks loaded: finished!
+                break;
+              }
+            } else if (noGrowthStreaks >= 8 && !scrolledAny) {
+              // Reached dead end
+              break;
+            }
           }
+
+          // Smoothly scroll back to top and do final harvest
+          scrollContainers.forEach(c => { c.scrollTop = 0; });
+          window.scrollTo(0, 0);
+          await new Promise(r => setTimeout(r, 120));
+          harvestVisualRows();
 
           // 5. Smart API Fallback (ONLY if NOT in a filtered view and DOM did not reach target count)
           if (!isFilteredView && (targetSongCount === 0 || collectedMap.size < targetSongCount)) {
@@ -2509,9 +2527,6 @@ document.addEventListener('DOMContentLoaded', () => {
           } catch(e) {}
 
           let finalItems = Array.from(collectedMap.values());
-          if (isFilteredView && targetSongCount > 0 && finalItems.length > targetSongCount) {
-            finalItems = finalItems.slice(0, targetSongCount);
-          }
 
           return { 
             items: finalItems, 
@@ -2526,9 +2541,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (results && results[0] && results[0].result) {
         let { items, wsName, scannedArtist, isFilteredView, targetSongCount, workspaceUuid } = results[0].result;
-        if (isFilteredView && targetSongCount > 0 && items && items.length > targetSongCount) {
-          items = items.slice(0, targetSongCount);
-        }
         if (wsName) {
           currentWorkspaceName = wsName;
           if (workspaceNameDisplay) workspaceNameDisplay.textContent = `📁 ${wsName}`;
