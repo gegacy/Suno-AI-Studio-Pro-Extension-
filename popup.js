@@ -2286,14 +2286,27 @@ document.addEventListener('DOMContentLoaded', () => {
               if (clipWs && clipWs !== workspaceUuid) return;
             }
 
-            const cleanTitle = clip.title || clip.name || clip.metadata?.prompt?.substring(0, 35) || `Suno_${id.substring(0, 8)}`;
-            const audioStreamUrl = clip.audio_url || clip.targetUrl || clip.stream_url || `https://cdn1.suno.ai/${id}.mp3`;
+            let captured = null;
+            if (window.__SUNO_CAPTURED_CLIPS__ && window.__SUNO_CAPTURED_CLIPS__[id]) {
+              captured = window.__SUNO_CAPTURED_CLIPS__[id];
+            } else {
+              try {
+                const st = localStorage.getItem("suno_captured_clips_store");
+                if (st) {
+                  const p = JSON.parse(st);
+                  if (p && p[id]) captured = p[id];
+                }
+              } catch(e) {}
+            }
+
+            const cleanTitle = clip.title || clip.name || captured?.title || clip.metadata?.prompt?.substring(0, 35) || `Suno_${id.substring(0, 8)}`;
+            const audioStreamUrl = captured?.targetUrl || captured?.audio_url || captured?.download_url || clip.download_url || clip.downloadUrl || clip.audio_url || clip.audioUrl || clip.stream_url || clip.streamUrl || clip.source_url || clip.sourceUrl || clip.media_url || clip.mediaUrl || clip.targetUrl || (Array.isArray(clip.audio_urls) && clip.audio_urls[0]) || `https://cdn1.suno.ai/${id}.mp3`;
 
             collectedMap.set(id, {
               uuid: id,
               title: cleanTitle,
-              tags: clip.metadata?.tags || clip.tags || '',
-              prompt: clip.metadata?.prompt || clip.prompt || '',
+              tags: clip.metadata?.tags || clip.tags || captured?.tags || '',
+              prompt: clip.metadata?.prompt || clip.prompt || captured?.prompt || '',
               audioUrl: audioStreamUrl,
               targetUrl: audioStreamUrl,
               bpm: clip.metadata?.bpm || clip.bpm || null,
@@ -2338,7 +2351,12 @@ document.addEventListener('DOMContentLoaded', () => {
             while (curr && d < 25) {
               const p = curr.memoizedProps;
               if (p && typeof p === 'object') {
-                const c = p.clip || p.song || p.track || p.item || p.clipData;
+                const c = p.clip || p.song || p.track || p.item || p.clipData || p.row || p.rowData || p.entity || p.media || p.data || p.entry;
+                if (c && typeof c === 'object' && (c.id || c.uuid || c.clip_id)) return c;
+              }
+              const s = curr.memoizedState;
+              if (s && typeof s === 'object') {
+                const c = s.clip || s.song || s.track || s.item;
                 if (c && typeof c === 'object' && (c.id || c.uuid || c.clip_id)) return c;
               }
               curr = curr.return;
@@ -3188,7 +3206,7 @@ document.addEventListener('DOMContentLoaded', () => {
             // 1. Check in-memory captured clips from content.js
             if (window.__SUNO_CAPTURED_CLIPS__ && window.__SUNO_CAPTURED_CLIPS__[id]) {
               const cap = window.__SUNO_CAPTURED_CLIPS__[id];
-              const capUrl = cap.download_url || cap.audio_url || cap.targetUrl || cap.stream_url || cap.source_url;
+              const capUrl = cap.download_url || cap.downloadUrl || cap.audio_url || cap.audioUrl || cap.stream_url || cap.streamUrl || cap.targetUrl || cap.source_url;
               if (capUrl && typeof capUrl === 'string' && capUrl.startsWith('http')) return capUrl;
             }
 
@@ -3198,18 +3216,99 @@ document.addEventListener('DOMContentLoaded', () => {
               if (st) {
                 const store = JSON.parse(st);
                 if (store && store[id]) {
-                  const sUrl = store[id].download_url || store[id].audio_url || store[id].targetUrl || store[id].stream_url;
+                  const sUrl = store[id].download_url || store[id].downloadUrl || store[id].audio_url || store[id].audioUrl || store[id].targetUrl || store[id].stream_url;
                   if (sUrl && typeof sUrl === 'string' && sUrl.startsWith('http')) return sUrl;
                 }
               }
             } catch(e) {}
 
-            // 3. Extract Clerk auth header
+            // 3. Check React Fiber on DOM elements matching this track id
+            try {
+              const matchedEls = Array.from(document.querySelectorAll(`[data-testid*="song" i], [data-testid*="row" i], div[role="row"], a[href*="${id}"], img[src*="${id}"]`));
+              for (const el of matchedEls) {
+                const rKey = Object.keys(el).find(k => k.startsWith('__reactFiber') || k.startsWith('__reactInternalInstance'));
+                if (!rKey) continue;
+                let curr = el[rKey];
+                let d = 0;
+                while (curr && d < 25) {
+                  const p = curr.memoizedProps;
+                  if (p && typeof p === 'object') {
+                    const c = p.clip || p.song || p.track || p.item || p.clipData || p.row || p.rowData || p.entity || p.media || p.data || p.entry;
+                    if (c && typeof c === 'object' && (c.id === id || c.uuid === id || c.clip_id === id)) {
+                      const u = c.download_url || c.downloadUrl || c.audio_url || c.audioUrl || c.stream_url || c.streamUrl || c.source_url || c.sourceUrl || c.media_url || c.mediaUrl || c.targetUrl || (Array.isArray(c.audio_urls) && c.audio_urls[0]);
+                      if (u && typeof u === 'string' && u.startsWith('http')) return u;
+                    }
+                  }
+                  const s = curr.memoizedState;
+                  if (s && typeof s === 'object') {
+                    const c = s.clip || s.song || s.track || s.item;
+                    if (c && typeof c === 'object' && (c.id === id || c.uuid === id || c.clip_id === id)) {
+                      const u = c.download_url || c.downloadUrl || c.audio_url || c.audioUrl || c.stream_url || c.streamUrl || c.source_url || c.sourceUrl || c.targetUrl || (Array.isArray(c.audio_urls) && c.audio_urls[0]);
+                      if (u && typeof u === 'string' && u.startsWith('http')) return u;
+                    }
+                  }
+                  curr = curr.return;
+                  d++;
+                }
+              }
+            } catch(e) {}
+
+            // 4. Check React Fiber on main workspace containers for clip list in props
+            try {
+              const containers = Array.from(document.querySelectorAll('main, [class*="workspace" i], [class*="playlist" i], [class*="feed" i], div[role="main"]'));
+              for (const cont of containers) {
+                const rKey = Object.keys(cont).find(k => k.startsWith('__reactFiber') || k.startsWith('__reactInternalInstance'));
+                if (!rKey) continue;
+                let curr = cont[rKey];
+                let d = 0;
+                while (curr && d < 30) {
+                  const p = curr.memoizedProps;
+                  if (p && typeof p === 'object') {
+                    const items = p.clips || p.songs || p.items || p.tracks || p.playlist_clips || p.project_clips;
+                    if (Array.isArray(items)) {
+                      for (const it of items) {
+                        const c = it.clip || it.song || it;
+                        if (c && (c.id === id || c.uuid === id || c.clip_id === id)) {
+                          const u = c.download_url || c.downloadUrl || c.audio_url || c.audioUrl || c.stream_url || c.streamUrl || c.source_url || c.sourceUrl || c.targetUrl || (Array.isArray(c.audio_urls) && c.audio_urls[0]);
+                          if (u && typeof u === 'string' && u.startsWith('http')) return u;
+                        }
+                      }
+                    }
+                  }
+                  curr = curr.return;
+                  d++;
+                }
+              }
+            } catch(e) {}
+
+            // 5. Extract authentication headers from all available stores
             let authHeader = {};
-            if (window.Clerk && window.Clerk.session) {
+            if (window.__SUNO_AUTH_HEADER__) {
+              authHeader = { 'Authorization': window.__SUNO_AUTH_HEADER__ };
+            }
+            if (!authHeader.Authorization) {
+              const savedAuth = localStorage.getItem("suno_auth_header");
+              if (savedAuth) authHeader = { 'Authorization': savedAuth };
+            }
+            if (!authHeader.Authorization) {
+              const savedTok = localStorage.getItem("suno_bearer_token");
+              if (savedTok) authHeader = { 'Authorization': `Bearer ${savedTok.replace(/^["']|["']$/g, '')}` };
+            }
+            if (!authHeader.Authorization && window.Clerk && window.Clerk.session) {
               try {
                 const token = await window.Clerk.session.getToken();
                 if (token) authHeader = { 'Authorization': `Bearer ${token}` };
+              } catch(e) {}
+            }
+            if (!authHeader.Authorization) {
+              try {
+                const m = document.cookie.match(/(?:^|;\s*)__session=([^;]+)/);
+                if (m) {
+                  const sessVal = decodeURIComponent(m[1]).replace(/^["']|["']$/g, '');
+                  if (sessVal && (sessVal.startsWith('ey') || sessVal.includes('eyJ'))) {
+                    authHeader = { 'Authorization': `Bearer ${sessVal}` };
+                  }
+                }
               } catch(e) {}
             }
             if (!authHeader.Authorization) {
@@ -3226,33 +3325,33 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             // Extract device-id and generate browser-token
-            let deviceId = '';
-            try {
-              const match = document.cookie.match(/(?:^|;\s*)(?:__client_id|deviceId|ajs_anonymous_id)=([^;]+)/);
-              if (match) deviceId = decodeURIComponent(match[1]).replace(/^["']|["']$/g, '');
-            } catch(e) {}
+            let deviceId = window.__SUNO_DEVICE_ID__ || localStorage.getItem("suno_device_id") || '';
+            if (!deviceId) {
+              try {
+                const match = document.cookie.match(/(?:^|;\s*)(?:__client_id|deviceId|ajs_anonymous_id)=([^;]+)/);
+                if (match) deviceId = decodeURIComponent(match[1]).replace(/^["']|["']$/g, '');
+              } catch(e) {}
+            }
 
-            let browserToken = '';
-            try {
-              browserToken = JSON.stringify({ token: btoa(JSON.stringify({ timestamp: Date.now() })) });
-            } catch(e) {}
+            let browserToken = window.__SUNO_BROWSER_TOKEN__ || localStorage.getItem("suno_browser_token") || '';
+            if (!browserToken) {
+              try {
+                browserToken = JSON.stringify({ token: btoa(JSON.stringify({ timestamp: Date.now() })) });
+              } catch(e) {}
+            }
 
             const requestHeaders = { ...authHeader };
             if (browserToken) requestHeaders['browser-token'] = browserToken;
             if (deviceId) requestHeaders['device-id'] = deviceId;
 
-            // 4. Query live endpoints on suno.com & studio-api-prod.suno.com
+            // 6. Query Suno production endpoints with authentication
             const endpoints = [
               `https://studio-api-prod.suno.com/api/download/clip/${id}?format=mp3`,
-              `/api/download/clip/${id}?format=mp3`,
+              `https://studio-api-prod.suno.com/api/feed/v2?ids=${id}`,
+              `https://studio-api-prod.suno.com/api/feed/?ids=${id}`,
               `https://studio-api-prod.suno.com/api/clip/${id}`,
-              `/api/clip/${id}`,
               `/api/feed/v2?ids=${id}`,
-              `${window.location.origin}/api/feed/v2?ids=${id}`,
-              `https://studio-api-prod.suno.com/api/clips/${id}`,
-              `/api/clips/${id}`,
-              `${window.location.origin}/api/clips/${id}`,
-              `/api/feed/?ids=${id}`
+              `${window.location.origin}/api/feed/v2?ids=${id}`
             ];
 
             for (const ep of endpoints) {
@@ -3267,14 +3366,14 @@ document.addEventListener('DOMContentLoaded', () => {
                   const clips = Array.isArray(data) ? data : (data.clips || data.items || (data.clip ? [data.clip] : [data]));
                   if (clips && clips.length > 0) {
                     const c = clips[0];
-                    const url = c.download_url || c.audio_url || c.stream_url || c.targetUrl || c.source_url || (c.audio_urls && c.audio_urls[0]);
+                    const url = c.download_url || c.downloadUrl || c.audio_url || c.audioUrl || c.stream_url || c.streamUrl || c.targetUrl || c.source_url || (Array.isArray(c.audio_urls) && c.audio_urls[0]);
                     if (url && typeof url === 'string' && url.startsWith('http')) return url;
                   }
                 }
               } catch(e) {}
             }
 
-            // 5. Check DOM audio elements or links
+            // 7. Check DOM audio elements or links
             const audioEl = document.querySelector(`audio[src*="${id}"]`);
             if (audioEl && audioEl.src) return audioEl.src;
           } catch(e) {}
@@ -3297,7 +3396,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (freshUrl) {
           track.audioUrl = freshUrl;
           track.targetUrl = freshUrl;
-          logStudio(`[${trackName}] 🌐 Live API stream resolved from Suno Feed`, 'cyan');
+          logStudio(`[${trackName}] 🌐 Live stream URL resolved from Suno API`, 'cyan');
         }
       } catch(e) {}
     }
@@ -3397,20 +3496,37 @@ document.addEventListener('DOMContentLoaded', () => {
                 } catch(e) {}
               }
 
-              // 2. Direct tab session query to official download endpoint
+              // Extract auth headers for live endpoint requests
+              let authHeader = {};
+              if (window.__SUNO_AUTH_HEADER__) {
+                authHeader = { 'Authorization': window.__SUNO_AUTH_HEADER__ };
+              } else {
+                const sAuth = localStorage.getItem("suno_auth_header");
+                if (sAuth) authHeader = { 'Authorization': sAuth };
+                else if (window.Clerk?.session) {
+                  try {
+                    const t = await window.Clerk.session.getToken();
+                    if (t) authHeader = { 'Authorization': `Bearer ${t}` };
+                  } catch(e) {}
+                }
+              }
+
+              // 2. Direct tab session query to official download and feed endpoints
               try {
                 const epList = [
-                  `/api/download/clip/${uuid}?format=mp3`,
                   `https://studio-api-prod.suno.com/api/download/clip/${uuid}?format=mp3`,
-                  `/api/clip/${uuid}`,
-                  `https://studio-api-prod.suno.com/api/clip/${uuid}`
+                  `https://studio-api-prod.suno.com/api/feed/v2?ids=${uuid}`,
+                  `https://studio-api-prod.suno.com/api/feed/?ids=${uuid}`
                 ];
                 for (const ep of epList) {
                   try {
-                    const dlRes = await fetch(ep, { credentials: 'include' });
+                    const dlRes = await fetch(ep, { credentials: 'include', headers: authHeader });
                     if (dlRes && dlRes.ok) {
                       const dlData = await dlRes.json();
-                      const targetUrl = dlData.download_url || dlData.url || (dlData.clip && dlData.clip.audio_url);
+                      let targetUrl = dlData.download_url || dlData.url || (dlData.clip && (dlData.clip.audio_url || dlData.clip.stream_url));
+                      if (!targetUrl && Array.isArray(dlData) && dlData[0]) {
+                        targetUrl = dlData[0].download_url || dlData[0].audio_url || dlData[0].stream_url;
+                      }
                       if (targetUrl) {
                         const audioRes = await fetch(targetUrl);
                         if (audioRes && audioRes.ok) {

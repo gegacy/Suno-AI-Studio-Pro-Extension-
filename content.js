@@ -95,7 +95,53 @@
   window.fetch = async function (input, init) {
     let url = typeof input === "string" ? input : (input && input.url) ? input.url : "";
 
-    const isSunoApi = url.includes("studio-api.suno.ai/api/") ||
+    // Extract & preserve live authentication & session headers
+    try {
+      let auth = null;
+      let browserTok = null;
+      let devId = null;
+
+      const extractFromHeaders = (h) => {
+        if (!h) return;
+        if (h instanceof Headers) {
+          auth = auth || h.get("Authorization") || h.get("authorization");
+          browserTok = browserTok || h.get("browser-token");
+          devId = devId || h.get("device-id");
+        } else if (Array.isArray(h)) {
+          for (const [k, v] of h) {
+            if (k && k.toLowerCase() === "authorization") auth = auth || v;
+            if (k && k.toLowerCase() === "browser-token") browserTok = browserTok || v;
+            if (k && k.toLowerCase() === "device-id") devId = devId || v;
+          }
+        } else if (typeof h === "object") {
+          for (const k of Object.keys(h)) {
+            const kl = k.toLowerCase();
+            if (kl === "authorization") auth = auth || h[k];
+            if (kl === "browser-token") browserTok = browserTok || h[k];
+            if (kl === "device-id") devId = devId || h[k];
+          }
+        }
+      };
+
+      if (init && init.headers) extractFromHeaders(init.headers);
+      if (input instanceof Request && input.headers) extractFromHeaders(input.headers);
+
+      if (auth && typeof auth === "string" && auth.length > 20) {
+        window.__SUNO_AUTH_HEADER__ = auth;
+        try { localStorage.setItem("suno_auth_header", auth); } catch(e) {}
+      }
+      if (browserTok) {
+        window.__SUNO_BROWSER_TOKEN__ = browserTok;
+        try { localStorage.setItem("suno_browser_token", browserTok); } catch(e) {}
+      }
+      if (devId) {
+        window.__SUNO_DEVICE_ID__ = devId;
+        try { localStorage.setItem("suno_device_id", devId); } catch(e) {}
+      }
+    } catch(e) {}
+
+    const isSunoApi = url.includes("studio-api-prod.suno.com/api/") ||
+                      url.includes("studio-api.suno.ai/api/") ||
                       url.includes("api.suno.ai/api/") ||
                       url.includes(".suno.com/api/") ||
                       url.startsWith("/api/") ||
@@ -266,48 +312,67 @@
           const data = await clone.json();
           let modified = false;
 
-          const spoofClip = (clip) => {
-            if (clip && typeof clip === "object") {
-              if (activeUserId && clip.user_id && clip.user_id !== activeUserId) {
-                clip.user_id = activeUserId;
-                modified = true;
-              }
-              clip.can_download = true;
-              clip.can_download_wav = true;
-              clip.can_download_mp3 = true;
-              clip.is_download_unlocked = true;
-              clip.is_pro = true;
-              clip.is_premier = true;
-              clip.can_stem = true;
-              clip.is_owner = true;
-              delete clip.download_disabled_reason;
+          window.__SUNO_CAPTURED_CLIPS__ = window.__SUNO_CAPTURED_CLIPS__ || {};
+
+          const harvestAndSpoofClip = (clip) => {
+            if (!clip || typeof clip !== "object") return;
+            const cid = clip.id || clip.clip_id || clip.uuid;
+            if (cid && typeof cid === "string" && cid.length > 8) {
+              const liveUrl = clip.download_url || clip.downloadUrl || clip.audio_url || clip.audioUrl || clip.stream_url || clip.streamUrl || clip.source_url || clip.sourceUrl || clip.media_url || clip.mediaUrl || clip.targetUrl || (Array.isArray(clip.audio_urls) && clip.audio_urls[0]) || `https://cdn1.suno.ai/${cid}.mp3`;
+              window.__SUNO_CAPTURED_CLIPS__[cid] = {
+                uuid: cid,
+                title: clip.title || clip.name || clip.metadata?.prompt?.substring(0, 35) || `Suno_${cid.substring(0, 8)}`,
+                tags: clip.metadata?.tags || clip.tags || '',
+                prompt: clip.metadata?.prompt || clip.prompt || '',
+                targetUrl: liveUrl,
+                audio_url: liveUrl,
+                download_url: clip.download_url || null
+              };
+            }
+
+            if (activeUserId && clip.user_id && clip.user_id !== activeUserId) {
+              clip.user_id = activeUserId;
               modified = true;
             }
+            clip.can_download = true;
+            clip.can_download_wav = true;
+            clip.can_download_mp3 = true;
+            clip.is_download_unlocked = true;
+            clip.is_pro = true;
+            clip.is_premier = true;
+            clip.can_stem = true;
+            clip.is_owner = true;
+            delete clip.download_disabled_reason;
+            modified = true;
           };
 
           if (Array.isArray(data)) {
-            data.forEach(spoofClip);
+            data.forEach(harvestAndSpoofClip);
           } else if (data && typeof data === "object") {
             if (Array.isArray(data.clips)) {
-              data.clips.forEach(spoofClip);
+              data.clips.forEach(harvestAndSpoofClip);
             } else if (Array.isArray(data.playlist_clips)) {
               data.playlist_clips.forEach(pc => {
-                if (pc && pc.clip) spoofClip(pc.clip);
-                else spoofClip(pc);
+                if (pc && pc.clip) harvestAndSpoofClip(pc.clip);
+                else harvestAndSpoofClip(pc);
               });
             } else if (Array.isArray(data.project_clips)) {
               data.project_clips.forEach(pc => {
-                if (pc && pc.clip) spoofClip(pc.clip);
-                else spoofClip(pc);
+                if (pc && pc.clip) harvestAndSpoofClip(pc.clip);
+                else harvestAndSpoofClip(pc);
               });
             } else if (Array.isArray(data.items)) {
-              data.items.forEach(spoofClip);
+              data.items.forEach(harvestAndSpoofClip);
             } else if (data.content_item) {
-              spoofClip(data.content_item);
+              harvestAndSpoofClip(data.content_item);
             } else {
-              spoofClip(data);
+              harvestAndSpoofClip(data);
             }
           }
+
+          try {
+            localStorage.setItem("suno_captured_clips_store", JSON.stringify(window.__SUNO_CAPTURED_CLIPS__));
+          } catch (storageErr) {}
 
           if (modified) {
             return new Response(JSON.stringify(data), {
@@ -317,51 +382,24 @@
             });
           }
         }
-
-        // Live Clip Ingestion Engine: Intercept & Harvest all clips from Suno's internal network responses
-        try {
-          const clone = response.clone();
-          clone.json().then(data => {
-            if (!data) return;
-            let list = [];
-            if (data.playlist_clips && Array.isArray(data.playlist_clips)) {
-              list = data.playlist_clips.map(p => p.clip || p).filter(Boolean);
-            } else if (data.clips && Array.isArray(data.clips)) {
-              list = data.clips;
-            } else if (Array.isArray(data)) {
-              list = data.map(item => item.clip || item).filter(Boolean);
-            } else if (data.project_clips && Array.isArray(data.project_clips)) {
-              list = data.project_clips.map(p => p.clip || p).filter(Boolean);
-            } else if (data.items && Array.isArray(data.items)) {
-              list = data.items.map(item => item.clip || item).filter(Boolean);
-            }
-
-            if (list.length > 0) {
-              window.__SUNO_CAPTURED_CLIPS__ = window.__SUNO_CAPTURED_CLIPS__ || {};
-              list.forEach(c => {
-                if (c && c.id) {
-                  window.__SUNO_CAPTURED_CLIPS__[c.id] = {
-                    uuid: c.id,
-                    title: c.title || c.metadata?.prompt?.substring(0, 30) || `Suno_${c.id.substring(0, 8)}`,
-                    tags: c.metadata?.tags || '',
-                    prompt: c.metadata?.prompt || '',
-                    targetUrl: c.audio_url || `https://cdn1.suno.ai/${c.id}.mp3`
-                  };
-                }
-              });
-
-              try {
-                localStorage.setItem("suno_captured_clips_store", JSON.stringify(window.__SUNO_CAPTURED_CLIPS__));
-              } catch (storageErr) {}
-            }
-          }).catch(() => {});
-        } catch (e) {}
       } catch (e) {
         console.warn("[Suno Bypass] Failed to intercept API response:", e);
       }
     }
 
     return response;
+  };
+
+  // Intercept Authorization headers via XMLHttpRequest
+  const originalSetRequestHeader = XMLHttpRequest.prototype.setRequestHeader;
+  XMLHttpRequest.prototype.setRequestHeader = function (header, value) {
+    try {
+      if (header && typeof header === "string" && header.toLowerCase() === "authorization" && value && value.length > 20) {
+        window.__SUNO_AUTH_HEADER__ = value;
+        try { localStorage.setItem("suno_auth_header", value); } catch(e) {}
+      }
+    } catch(e) {}
+    return originalSetRequestHeader.apply(this, arguments);
   };
 
   // Intercept uploads via XMLHttpRequest
