@@ -3002,19 +3002,77 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  async function robustFetchAudio(track) {
+  async function resolveFreshAudioUrl(uuid) {
+    try {
+      const tab = await getTargetSunoTab();
+      if (!tab || !tab.id) return null;
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        world: "MAIN",
+        args: [uuid],
+        func: async (id) => {
+          try {
+            let authHeader = {};
+            if (window.Clerk && window.Clerk.session) {
+              const token = await window.Clerk.session.getToken();
+              if (token) authHeader = { 'Authorization': `Bearer ${token}` };
+            }
+            if (!authHeader.Authorization) {
+              for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                if (k.includes('token') || k.includes('jwt') || k.includes('auth')) {
+                  const val = localStorage.getItem(k);
+                  if (val && val.length > 20 && (val.startsWith('ey') || val.includes('eyJ'))) {
+                    authHeader = { 'Authorization': `Bearer ${val.replace(/^["']|["']$/g, '')}` };
+                    break;
+                  }
+                }
+              }
+            }
+            const endpoints = [
+              `https://studio-api.suno.ai/api/feed/v2?ids=${id}`,
+              `https://studio-api.suno.ai/api/clips/${id}`,
+              `https://studio-api.suno.ai/api/feed?ids=${id}`
+            ];
+            for (const ep of endpoints) {
+              try {
+                const r = await fetch(ep, { credentials: 'include', headers: authHeader });
+                if (r.ok) {
+                  const data = await r.json();
+                  const clips = Array.isArray(data) ? data : (data.clips || data.items || [data]);
+                  if (clips && clips.length > 0) {
+                    const c = clips[0];
+                    const url = c.audio_url || c.stream_url || c.targetUrl;
+                    if (url) return url;
+                  }
+                }
+              } catch(e) {}
+            }
+          } catch(e) {}
+          return null;
+        }
+      });
+      if (res && res[0] && res[0].result) return res[0].result;
+    } catch(e) {}
+    return null;
+  }
+
+  async function robustFetchAudio(track, retryCount = 0) {
     const candidateUrls = [
       track.targetUrl,
       track.audioUrl,
       track.uuid ? `https://cdn1.suno.ai/${track.uuid}.mp3` : null,
       track.uuid ? `https://cdn2.suno.ai/${track.uuid}.mp3` : null,
       track.uuid ? `https://cdn.suno.ai/${track.uuid}.mp3` : null,
-      track.uuid ? `https://audiopipe.suno.ai/?item_id=${track.uuid}` : null
+      track.uuid ? `https://cdn.suno.com/${track.uuid}.mp3` : null,
+      track.uuid ? `https://audiopipe.suno.ai/?item_id=${track.uuid}` : null,
+      track.uuid ? `https://audiopipe.suno.ai/?clip_id=${track.uuid}` : null
     ].filter(u => typeof u === 'string' && u.startsWith('http'));
 
     const uniqueUrls = Array.from(new Set(candidateUrls));
     let lastError = null;
 
+    // Stage 1: Direct fetch candidate CDN URLs
     for (const u of uniqueUrls) {
       try {
         const response = await fetch(u);
@@ -3023,13 +3081,15 @@ document.addEventListener('DOMContentLoaded', () => {
           if (buf && buf.byteLength > 1000) {
             return buf;
           }
+        } else if (response.status === 429) {
+          await new Promise(r => setTimeout(r, 600));
         }
       } catch (err) {
         lastError = err;
       }
     }
 
-    // In-tab fallback fetcher in case popup context is restricted
+    // Stage 2: In-tab first-party fetch via Base64 FileReader (bypasses Cloudflare socket resets & CORS)
     if (track.uuid) {
       try {
         const tab = await getTargetSunoTab();
@@ -3042,25 +3102,64 @@ document.addEventListener('DOMContentLoaded', () => {
               const urls = [
                 `https://cdn1.suno.ai/${uuid}.mp3`,
                 `https://cdn2.suno.ai/${uuid}.mp3`,
+                `https://cdn.suno.com/${uuid}.mp3`,
                 `https://audiopipe.suno.ai/?item_id=${uuid}`
               ];
               for (const u of urls) {
                 try {
-                  const res = await fetch(u);
+                  const res = await fetch(u, { credentials: 'include' });
                   if (res.ok) {
-                    const ab = await res.arrayBuffer();
-                    return Array.from(new Uint8Array(ab));
+                    const blob = await res.blob();
+                    if (blob && blob.size > 1000) {
+                      return new Promise((resolve) => {
+                        const reader = new FileReader();
+                        reader.onloadend = () => resolve(reader.result);
+                        reader.onerror = () => resolve(null);
+                        reader.readAsDataURL(blob);
+                      });
+                    }
                   }
                 } catch(e) {}
               }
               return null;
             }
           });
+
           if (tabResults && tabResults[0] && tabResults[0].result) {
-            return new Uint8Array(tabResults[0].result).buffer;
+            const dataUrl = tabResults[0].result;
+            const commaIdx = dataUrl.indexOf(',');
+            const base64 = commaIdx >= 0 ? dataUrl.substring(commaIdx + 1) : dataUrl;
+            if (base64) {
+              const binaryStr = atob(base64);
+              const len = binaryStr.length;
+              const bytes = new Uint8Array(len);
+              for (let i = 0; i < len; i++) {
+                bytes[i] = binaryStr.charCodeAt(i);
+              }
+              if (bytes.byteLength > 1000) {
+                return bytes.buffer;
+              }
+            }
           }
         }
-      } catch(tabErr) {}
+      } catch(tabErr) {
+        lastError = tabErr;
+      }
+    }
+
+    // Stage 3: Resolve fresh audio URL from Suno Feed API and retry
+    if (track.uuid && retryCount < 2) {
+      try {
+        await new Promise(r => setTimeout(r, (retryCount + 1) * 1000));
+        const freshUrl = await resolveFreshAudioUrl(track.uuid);
+        if (freshUrl && !uniqueUrls.includes(freshUrl)) {
+          track.audioUrl = freshUrl;
+          track.targetUrl = freshUrl;
+        }
+        return await robustFetchAudio(track, retryCount + 1);
+      } catch(retryErr) {
+        lastError = retryErr;
+      }
     }
 
     throw lastError || new Error(`Could not fetch audio for ${track.title || track.uuid || 'track'}`);
@@ -3200,8 +3299,30 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (currentTrackName) currentTrackName.textContent = filenameOnly;
 
+      let arrayBuffer = null;
+      let attempts = 0;
+      const maxRetries = 3;
+
+      while (attempts < maxRetries && !arrayBuffer && !downloadCancelled) {
+        try {
+          attempts++;
+          arrayBuffer = await robustFetchAudio(track);
+        } catch (fetchErr) {
+          if (attempts < maxRetries && !downloadCancelled) {
+            console.warn(`[Download Retry] ${filenameOnly} attempt ${attempts} failed: ${fetchErr.message}. Retrying in ${attempts * 1.5}s...`);
+            setStatus(`⏳ Retrying ${filenameOnly} (Attempt ${attempts + 1}/${maxRetries})...`, 'info');
+            await new Promise(r => setTimeout(r, attempts * 1500));
+          } else {
+            console.warn('[Batch Download Notice]', filenameOnly, fetchErr.message);
+            setStatus(`⚠️ Skipped ${filenameOnly}: ${fetchErr.message}`, 'error');
+            return;
+          }
+        }
+      }
+
+      if (!arrayBuffer || downloadCancelled) return;
+
       try {
-        const arrayBuffer = await robustFetchAudio(track);
         const wavBlob = await renderWavBuffer(arrayBuffer, targetSampleRate, track);
         triggerBlobDownload(wavBlob, filepath);
         markUuidAsDownloaded(track.uuid);
@@ -3256,9 +3377,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (progressText) progressText.textContent = `${completed} / ${selectedTracks.length}`;
         setStatus(`⚡ Saved (${completed}/${selectedTracks.length}): ${filenameOnly}`, 'info');
 
-        await new Promise(r => setTimeout(r, 200));
+        await new Promise(r => setTimeout(r, 380));
       } catch (err) {
-        console.warn('[Batch Download Notice]', filenameOnly, err.message);
+        console.warn('[Batch Download Error]', filenameOnly, err.message);
         setStatus(`⚠️ Skipped ${filenameOnly}: ${err.message}`, 'error');
       }
     }
