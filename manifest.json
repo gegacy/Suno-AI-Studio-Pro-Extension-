@@ -10,7 +10,8 @@
     "activeTab",
     "scripting",
     "sidePanel",
-    "tabs"
+    "tabs",
+    "declarativeNetRequest"
   ],
   "side_panel": {
     "default_path": "popup.html"

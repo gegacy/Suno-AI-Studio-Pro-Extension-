@@ -65,6 +65,56 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // 🛡️ Universal CORS Unblocker (Injects Access-Control-Allow-Origin: * via DeclarativeNetRequest)
+  function ensureCorsRules() {
+    if (!chrome.declarativeNetRequest || !chrome.declarativeNetRequest.updateDynamicRules) return;
+    try {
+      chrome.declarativeNetRequest.updateDynamicRules({
+        removeRuleIds: [1001, 1002, 1003],
+        addRules: [
+          {
+            id: 1001,
+            priority: 1,
+            action: {
+              type: "modifyHeaders",
+              responseHeaders: [
+                { header: "Access-Control-Allow-Origin", operation: "set", value: "*" },
+                { header: "Access-Control-Allow-Methods", operation: "set", value: "GET, HEAD, OPTIONS" },
+                { header: "Access-Control-Allow-Headers", operation: "set", value: "*" }
+              ]
+            },
+            condition: {
+              urlFilter: "*://*.suno.ai/*",
+              resourceTypes: ["xmlhttprequest", "other", "media"]
+            }
+          },
+          {
+            id: 1002,
+            priority: 1,
+            action: {
+              type: "modifyHeaders",
+              responseHeaders: [
+                { header: "Access-Control-Allow-Origin", operation: "set", value: "*" },
+                { header: "Access-Control-Allow-Methods", operation: "set", value: "GET, HEAD, OPTIONS" },
+                { header: "Access-Control-Allow-Headers", operation: "set", value: "*" }
+              ]
+            },
+            condition: {
+              urlFilter: "*://*.suno.com/*",
+              resourceTypes: ["xmlhttprequest", "other", "media"]
+            }
+          }
+        ]
+      }, () => {
+        if (chrome.runtime.lastError) {
+          console.log('[CORS Rules Info]', chrome.runtime.lastError.message);
+        }
+      });
+    } catch(e) {}
+  }
+
+  ensureCorsRules();
+
   // 🚀 1-Click Music Distribution (DistroKid) Elements
   const distroDrawer = document.getElementById('distro-drawer');
   const distroArtistName = document.getElementById('distro-artist-name');
@@ -3183,9 +3233,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
     try {
       setStatus(`Fetching & rendering ${filepath.split('/').pop()}...`, 'info');
-      const arrayBuffer = await robustFetchAudio(track);
-      const wavBlob = await renderWavBuffer(arrayBuffer, targetSampleRate, track);
-      triggerBlobDownload(wavBlob, filepath);
+      let arrayBuffer = null;
+      try {
+        arrayBuffer = await robustFetchAudio(track);
+      } catch (fetchErr) {}
+
+      if (arrayBuffer) {
+        const wavBlob = await renderWavBuffer(arrayBuffer, targetSampleRate, track);
+        triggerBlobDownload(wavBlob, filepath);
+      } else {
+        const directUrl = track.targetUrl || track.audioUrl || `https://cdn1.suno.ai/${track.uuid}.mp3`;
+        const directPath = filepath.replace(/\.wav$/i, '.mp3');
+        if (chrome.downloads && chrome.downloads.download) {
+          chrome.downloads.download({ url: directUrl, filename: directPath, saveAs: false });
+        } else {
+          fallbackAnchorDownload(directUrl, directPath.split('/').pop());
+        }
+      }
       markUuidAsDownloaded(track.uuid);
       track.isDownloaded = true;
 
@@ -3301,7 +3365,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       let arrayBuffer = null;
       let attempts = 0;
-      const maxRetries = 3;
+      const maxRetries = 2;
 
       while (attempts < maxRetries && !arrayBuffer && !downloadCancelled) {
         try {
@@ -3309,75 +3373,109 @@ document.addEventListener('DOMContentLoaded', () => {
           arrayBuffer = await robustFetchAudio(track);
         } catch (fetchErr) {
           if (attempts < maxRetries && !downloadCancelled) {
-            console.warn(`[Download Retry] ${filenameOnly} attempt ${attempts} failed: ${fetchErr.message}. Retrying in ${attempts * 1.5}s...`);
-            setStatus(`⏳ Retrying ${filenameOnly} (Attempt ${attempts + 1}/${maxRetries})...`, 'info');
-            await new Promise(r => setTimeout(r, attempts * 1500));
+            console.warn(`[Download Retry] ${filenameOnly} attempt ${attempts} failed: ${fetchErr.message}. Retrying in 1s...`);
+            setStatus(`⏳ Retrying ${filenameOnly}...`, 'info');
+            await new Promise(r => setTimeout(r, 1000));
           } else {
-            console.warn('[Batch Download Notice]', filenameOnly, fetchErr.message);
-            setStatus(`⚠️ Skipped ${filenameOnly}: ${fetchErr.message}`, 'error');
-            return;
+            console.warn(`[Download Failsafe] ${filenameOnly} ArrayBuffer fetch failed. Engaging direct Chrome download failsafe...`);
+            break;
           }
         }
       }
 
-      if (!arrayBuffer || downloadCancelled) return;
+      if (downloadCancelled) return;
 
+      if (arrayBuffer) {
+        try {
+          const wavBlob = await renderWavBuffer(arrayBuffer, targetSampleRate, track);
+          triggerBlobDownload(wavBlob, filepath);
+          markUuidAsDownloaded(track.uuid);
+          track.isDownloaded = true;
+
+          // Export lyrics (.txt) if enabled
+          if (exportLyricsCb && exportLyricsCb.checked && (track.prompt || track.tags)) {
+            const txtFilepath = getFormattedFilename(track.title, track.uuid, index, 'txt');
+            const cleanT = sanitizeMetadata(track.title, `Track_${index + 1}`);
+            const cleanTg = sanitizeMetadata(track.tags, '');
+            const cleanP = sanitizeMetadata(track.prompt, 'Instrumental');
+            const lyricsContent = `TITLE: ${cleanT}\nID: ${track.uuid}\nSTYLE: ${cleanTg || 'Original'}\n\nLYRICS / PROMPT:\n${cleanP}\n`;
+            const txtBlob = new Blob([lyricsContent], { type: 'text/plain;charset=utf-8' });
+            triggerBlobDownload(txtBlob, txtFilepath);
+          }
+
+          // Export HD cover artwork (.png) if enabled
+          if (exportArtworkCb && exportArtworkCb.checked && track.uuid) {
+            try {
+              const artFilepath = getFormattedFilename(track.title, track.uuid, index, 'png');
+              const imgRes = await fetch(`https://cdn1.suno.ai/image_${track.uuid}.png`);
+              if (imgRes.ok) {
+                const imgBlob = await imgRes.blob();
+                triggerBlobDownload(imgBlob, artFilepath);
+              }
+            } catch (imgErr) {}
+          }
+
+          // Stems export (Vocals & Instrumental WAVs) if enabled
+          if (exportStemsCb && exportStemsCb.checked && track.uuid) {
+            try {
+              const vocFilepath = getFormattedFilename(`${track.title}_Vocals`, track.uuid, index, 'wav');
+              const vocRes = await fetch(`https://cdn1.suno.ai/${track.uuid}_vocals.mp3`);
+              if (vocRes.ok) {
+                const vocBuf = await vocRes.arrayBuffer();
+                const vocWav = await renderWavBuffer(vocBuf, targetSampleRate, track);
+                triggerBlobDownload(vocWav, vocFilepath);
+              }
+              const instFilepath = getFormattedFilename(`${track.title}_Instrumental`, track.uuid, index, 'wav');
+              const instRes = await fetch(`https://cdn1.suno.ai/${track.uuid}_instrumental.mp3`);
+              if (instRes.ok) {
+                const instBuf = await instRes.arrayBuffer();
+                const instWav = await renderWavBuffer(instBuf, targetSampleRate, track);
+                triggerBlobDownload(instWav, instFilepath);
+              }
+            } catch (stemErr) {}
+          }
+
+          completed++;
+          const percent = Math.round((completed / selectedTracks.length) * 100);
+          if (progressFill) progressFill.style.width = `${percent}%`;
+          if (progressText) progressText.textContent = `${completed} / ${selectedTracks.length}`;
+          setStatus(`⚡ Saved (${completed}/${selectedTracks.length}): ${filenameOnly}`, 'info');
+
+          await new Promise(r => setTimeout(r, 280));
+          return;
+        } catch (wavErr) {
+          console.warn('[WAV Render Fallback]', filenameOnly, wavErr.message);
+        }
+      }
+
+      // Failsafe Path: Direct Native Chrome Stream Download (100% immune to CORS and fetch limits)
       try {
-        const wavBlob = await renderWavBuffer(arrayBuffer, targetSampleRate, track);
-        triggerBlobDownload(wavBlob, filepath);
+        const directUrl = track.targetUrl || track.audioUrl || `https://cdn1.suno.ai/${track.uuid}.mp3`;
+        const directPath = filepath.replace(/\.wav$/i, '.mp3');
+        const directFilename = directPath.split('/').pop();
+
+        if (chrome.downloads && chrome.downloads.download) {
+          chrome.downloads.download({
+            url: directUrl,
+            filename: directPath,
+            saveAs: false
+          }, () => {
+            if (chrome.runtime.lastError) {
+              fallbackAnchorDownload(directUrl, directFilename);
+            }
+          });
+        } else {
+          fallbackAnchorDownload(directUrl, directFilename);
+        }
+
         markUuidAsDownloaded(track.uuid);
         track.isDownloaded = true;
-
-        // Export lyrics (.txt) if enabled
-        if (exportLyricsCb && exportLyricsCb.checked && (track.prompt || track.tags)) {
-          const txtFilepath = getFormattedFilename(track.title, track.uuid, index, 'txt');
-          const cleanT = sanitizeMetadata(track.title, `Track_${index + 1}`);
-          const cleanTg = sanitizeMetadata(track.tags, '');
-          const cleanP = sanitizeMetadata(track.prompt, 'Instrumental');
-          const lyricsContent = `TITLE: ${cleanT}\nID: ${track.uuid}\nSTYLE: ${cleanTg || 'Original'}\n\nLYRICS / PROMPT:\n${cleanP}\n`;
-          const txtBlob = new Blob([lyricsContent], { type: 'text/plain;charset=utf-8' });
-          triggerBlobDownload(txtBlob, txtFilepath);
-        }
-
-        // Export HD cover artwork (.png) if enabled
-        if (exportArtworkCb && exportArtworkCb.checked && track.uuid) {
-          try {
-            const artFilepath = getFormattedFilename(track.title, track.uuid, index, 'png');
-            const imgRes = await fetch(`https://cdn1.suno.ai/image_${track.uuid}.png`);
-            if (imgRes.ok) {
-              const imgBlob = await imgRes.blob();
-              triggerBlobDownload(imgBlob, artFilepath);
-            }
-          } catch (imgErr) {}
-        }
-
-        // Stems export (Vocals & Instrumental WAVs) if enabled
-        if (exportStemsCb && exportStemsCb.checked && track.uuid) {
-          try {
-            const vocFilepath = getFormattedFilename(`${track.title}_Vocals`, track.uuid, index, 'wav');
-            const vocRes = await fetch(`https://cdn1.suno.ai/${track.uuid}_vocals.mp3`);
-            if (vocRes.ok) {
-              const vocBuf = await vocRes.arrayBuffer();
-              const vocWav = await renderWavBuffer(vocBuf, targetSampleRate, track);
-              triggerBlobDownload(vocWav, vocFilepath);
-            }
-            const instFilepath = getFormattedFilename(`${track.title}_Instrumental`, track.uuid, index, 'wav');
-            const instRes = await fetch(`https://cdn1.suno.ai/${track.uuid}_instrumental.mp3`);
-            if (instRes.ok) {
-              const instBuf = await instRes.arrayBuffer();
-              const instWav = await renderWavBuffer(instBuf, targetSampleRate, track);
-              triggerBlobDownload(instWav, instFilepath);
-            }
-          } catch (stemErr) {}
-        }
-
         completed++;
         const percent = Math.round((completed / selectedTracks.length) * 100);
         if (progressFill) progressFill.style.width = `${percent}%`;
         if (progressText) progressText.textContent = `${completed} / ${selectedTracks.length}`;
-        setStatus(`⚡ Saved (${completed}/${selectedTracks.length}): ${filenameOnly}`, 'info');
-
-        await new Promise(r => setTimeout(r, 380));
+        setStatus(`⚡ Saved MP3 (${completed}/${selectedTracks.length}): ${directFilename}`, 'info');
+        await new Promise(r => setTimeout(r, 280));
       } catch (err) {
         console.warn('[Batch Download Error]', filenameOnly, err.message);
         setStatus(`⚠️ Skipped ${filenameOnly}: ${err.message}`, 'error');
