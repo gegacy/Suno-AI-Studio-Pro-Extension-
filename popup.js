@@ -248,6 +248,70 @@ document.addEventListener('DOMContentLoaded', () => {
   let abTrackA = null;
   let abTrackB = null;
 
+  // 🖥️ Studio Live Output Console Elements
+  const studioConsoleCard = document.getElementById('studio-console-card');
+  const studioOutputLog = document.getElementById('studio-output-log');
+  const studioLogCounter = document.getElementById('studio-log-counter');
+  const studioConsoleCopyBtn = document.getElementById('studio-console-copy-btn');
+  const studioConsoleClearBtn = document.getElementById('studio-console-clear-btn');
+  const studioConsoleToggleBtn = document.getElementById('studio-console-toggle-btn');
+  const studioConsoleBody = document.getElementById('studio-console-body');
+  let studioEventCount = 0;
+
+  function logStudio(msg, type = 'info') {
+    if (!studioOutputLog) return;
+    const now = new Date();
+    const ts = [
+      String(now.getHours()).padStart(2, '0'),
+      String(now.getMinutes()).padStart(2, '0'),
+      String(now.getSeconds()).padStart(2, '0')
+    ].join(':');
+
+    const entry = document.createElement('div');
+    entry.className = `log-entry log-${type}`;
+    entry.textContent = `[${ts}] ${msg}`;
+    studioOutputLog.appendChild(entry);
+
+    if (studioOutputLog.children.length > 400) {
+      studioOutputLog.removeChild(studioOutputLog.firstChild);
+    }
+
+    if (studioConsoleBody && !studioConsoleBody.classList.contains('collapsed')) {
+      studioConsoleBody.scrollTop = studioConsoleBody.scrollHeight;
+    }
+
+    studioEventCount++;
+    if (studioLogCounter) {
+      studioLogCounter.textContent = `${studioEventCount} events`;
+    }
+  }
+
+  if (studioConsoleToggleBtn && studioConsoleBody) {
+    studioConsoleToggleBtn.addEventListener('click', () => {
+      const isCollapsed = studioConsoleBody.classList.toggle('collapsed');
+      studioConsoleToggleBtn.textContent = isCollapsed ? '▼' : '▲';
+    });
+  }
+
+  if (studioConsoleClearBtn && studioOutputLog) {
+    studioConsoleClearBtn.addEventListener('click', () => {
+      studioOutputLog.innerHTML = '<div class="log-entry log-system">[00:00:00] 🧹 Log cleared.</div>';
+      studioEventCount = 0;
+      if (studioLogCounter) studioLogCounter.textContent = '0 events';
+    });
+  }
+
+  if (studioConsoleCopyBtn && studioOutputLog) {
+    studioConsoleCopyBtn.addEventListener('click', () => {
+      const text = Array.from(studioOutputLog.querySelectorAll('.log-entry')).map(e => e.textContent).join('\n');
+      navigator.clipboard.writeText(text).then(() => {
+        const orig = studioConsoleCopyBtn.textContent;
+        studioConsoleCopyBtn.textContent = '✅ Copied!';
+        setTimeout(() => { studioConsoleCopyBtn.textContent = orig; }, 1500);
+      }).catch(() => {});
+    });
+  }
+
   let detectedTracks = []; // Array of { uuid, title, targetUrl, lyrics, prompt, bpm, key, selected: true, isDownloaded: false }
   let downloadedUuidSet = new Set();
   let favoriteUuidSet = new Set();
@@ -259,15 +323,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // 🧹 Clear old temporary session data on startup
   try {
-    localStorage.removeItem('suno_captured_clips_store');
-    localStorage.removeItem('suno_last_api_url');
-    chrome.storage.local.remove(['suno_detected_tracks', 'suno_captured_clips_store']);
+    chrome.storage.local.remove(['suno_detected_tracks']);
   } catch(e) {}
 
   function setStatus(text, type = 'info') {
-    if (!statusMsg) return;
-    statusMsg.textContent = text;
-    statusMsg.className = `status-msg ${type}`;
+    if (statusMsg) {
+      statusMsg.textContent = text;
+      statusMsg.className = `status-msg ${type}`;
+    }
+    logStudio(text, type);
   }
 
   // 🎤 Synchronized .LRC Karaoke Lyric Generator (Standardized for Spotify / Apple Music / Musixmatch)
@@ -2347,10 +2411,25 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (titleEl) title = titleEl.textContent.trim();
                 if (!title && link) title = link.textContent.trim();
 
+                let captured = null;
+                if (window.__SUNO_CAPTURED_CLIPS__ && window.__SUNO_CAPTURED_CLIPS__[uuid]) {
+                  captured = window.__SUNO_CAPTURED_CLIPS__[uuid];
+                } else {
+                  try {
+                    const st = localStorage.getItem("suno_captured_clips_store");
+                    if (st) {
+                      const parsed = JSON.parse(st);
+                      if (parsed && parsed[uuid]) captured = parsed[uuid];
+                    }
+                  } catch(e) {}
+                }
+
                 addClip({
                   id: uuid,
-                  title: title || `Suno_${uuid.substring(0, 8)}`,
-                  audio_url: `https://cdn1.suno.ai/${uuid}.mp3`
+                  title: title || captured?.title || `Suno_${uuid.substring(0, 8)}`,
+                  tags: captured?.tags || '',
+                  prompt: captured?.prompt || '',
+                  audio_url: captured?.targetUrl || captured?.audio_url || captured?.stream_url || `https://cdn1.suno.ai/${uuid}.mp3`
                 });
               }
             }
@@ -3052,7 +3131,43 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  function isValidAudioBuffer(buf) {
+    if (!buf || !(buf instanceof ArrayBuffer) || buf.byteLength < 4096) return false;
+    const bytes = new Uint8Array(buf.slice(0, 64));
+    let headerStr = '';
+    for (let i = 0; i < Math.min(bytes.length, 32); i++) {
+      headerStr += String.fromCharCode(bytes[i]);
+    }
+    headerStr = headerStr.toLowerCase();
+    // Immediate rejection of XML error documents or HTML error pages
+    if (
+      headerStr.includes('<?xml') ||
+      headerStr.includes('<html') ||
+      headerStr.includes('<!doctype') ||
+      headerStr.includes('<error') ||
+      headerStr.includes('<accessdenied')
+    ) {
+      return false;
+    }
+    // Check ID3 (MP3)
+    if (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) return true;
+    // Check MP3 Frame Sync (0xFF && (0xE0 or 0xF0))
+    if (bytes[0] === 0xFF && (bytes[1] & 0xE0) === 0xE0) return true;
+    // Check RIFF / WAVE (WAV)
+    if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) return true;
+    // Check ftyp (M4A/AAC)
+    if (bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) return true;
+    // Check FLAC
+    if (bytes[0] === 0x66 && bytes[1] === 0x4C && bytes[2] === 0x61 && bytes[3] === 0x43) return true;
+    // Check OGG
+    if (bytes[0] === 0x4F && bytes[1] === 0x67 && bytes[2] === 0x67 && bytes[3] === 0x53) return true;
+    // Fallback: if size > 24KB and does not start with XML/HTML tag '<', assume audio stream
+    if (buf.byteLength > 24576 && bytes[0] !== 0x3C) return true;
+    return false;
+  }
+
   async function resolveFreshAudioUrl(uuid) {
+    if (!uuid) return null;
     try {
       const tab = await getTargetSunoTab();
       if (!tab || !tab.id) return null;
@@ -3062,15 +3177,37 @@ document.addEventListener('DOMContentLoaded', () => {
         args: [uuid],
         func: async (id) => {
           try {
+            // 1. Check in-memory captured clips from content.js
+            if (window.__SUNO_CAPTURED_CLIPS__ && window.__SUNO_CAPTURED_CLIPS__[id]) {
+              const cap = window.__SUNO_CAPTURED_CLIPS__[id];
+              const capUrl = cap.audio_url || cap.targetUrl || cap.stream_url || cap.source_url;
+              if (capUrl && typeof capUrl === 'string' && capUrl.startsWith('http')) return capUrl;
+            }
+
+            // 2. Check localStorage captured clips store
+            try {
+              const st = localStorage.getItem("suno_captured_clips_store");
+              if (st) {
+                const store = JSON.parse(st);
+                if (store && store[id]) {
+                  const sUrl = store[id].audio_url || store[id].targetUrl || store[id].stream_url;
+                  if (sUrl && typeof sUrl === 'string' && sUrl.startsWith('http')) return sUrl;
+                }
+              }
+            } catch(e) {}
+
+            // 3. Extract Clerk auth header
             let authHeader = {};
             if (window.Clerk && window.Clerk.session) {
-              const token = await window.Clerk.session.getToken();
-              if (token) authHeader = { 'Authorization': `Bearer ${token}` };
+              try {
+                const token = await window.Clerk.session.getToken();
+                if (token) authHeader = { 'Authorization': `Bearer ${token}` };
+              } catch(e) {}
             }
             if (!authHeader.Authorization) {
               for (let i = 0; i < localStorage.length; i++) {
                 const k = localStorage.key(i);
-                if (k.includes('token') || k.includes('jwt') || k.includes('auth')) {
+                if (k.includes('token') || k.includes('jwt') || k.includes('auth') || k.includes('clerk')) {
                   const val = localStorage.getItem(k);
                   if (val && val.length > 20 && (val.startsWith('ey') || val.includes('eyJ'))) {
                     authHeader = { 'Authorization': `Bearer ${val.replace(/^["']|["']$/g, '')}` };
@@ -3079,11 +3216,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
               }
             }
+
+            // 4. Query live endpoints on suno.com
             const endpoints = [
-              `https://studio-api.suno.ai/api/feed/v2?ids=${id}`,
-              `https://studio-api.suno.ai/api/clips/${id}`,
-              `https://studio-api.suno.ai/api/feed?ids=${id}`
+              `/api/feed/v2?ids=${id}`,
+              `${window.location.origin}/api/feed/v2?ids=${id}`,
+              `/api/clips/${id}`,
+              `${window.location.origin}/api/clips/${id}`,
+              `/api/feed/?ids=${id}`,
+              `${window.location.origin}/api/feed/?ids=${id}`
             ];
+
             for (const ep of endpoints) {
               try {
                 const r = await fetch(ep, { credentials: 'include', headers: authHeader });
@@ -3092,12 +3235,16 @@ document.addEventListener('DOMContentLoaded', () => {
                   const clips = Array.isArray(data) ? data : (data.clips || data.items || [data]);
                   if (clips && clips.length > 0) {
                     const c = clips[0];
-                    const url = c.audio_url || c.stream_url || c.targetUrl;
-                    if (url) return url;
+                    const url = c.audio_url || c.stream_url || c.targetUrl || c.source_url || (c.audio_urls && c.audio_urls[0]);
+                    if (url && typeof url === 'string' && url.startsWith('http')) return url;
                   }
                 }
               } catch(e) {}
             }
+
+            // 5. Check DOM audio elements or links
+            const audioEl = document.querySelector(`audio[src*="${id}"]`);
+            if (audioEl && audioEl.src) return audioEl.src;
           } catch(e) {}
           return null;
         }
@@ -3108,28 +3255,55 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function robustFetchAudio(track, retryCount = 0) {
+    const trackName = track.title || track.uuid || 'Track';
+    logStudio(`[${trackName}] 🔍 Resolving audio stream...`, 'info');
+
+    let freshUrl = null;
+    if (track.uuid) {
+      try {
+        freshUrl = await resolveFreshAudioUrl(track.uuid);
+        if (freshUrl) {
+          track.audioUrl = freshUrl;
+          track.targetUrl = freshUrl;
+          logStudio(`[${trackName}] 🌐 Live API stream resolved from Suno Feed`, 'cyan');
+        }
+      } catch(e) {}
+    }
+
     const candidateUrls = [
+      freshUrl,
       track.targetUrl,
       track.audioUrl,
-      track.uuid ? `https://cdn1.suno.ai/${track.uuid}.mp3` : null,
-      track.uuid ? `https://cdn2.suno.ai/${track.uuid}.mp3` : null,
-      track.uuid ? `https://cdn.suno.ai/${track.uuid}.mp3` : null,
-      track.uuid ? `https://cdn.suno.com/${track.uuid}.mp3` : null,
       track.uuid ? `https://audiopipe.suno.ai/?item_id=${track.uuid}` : null,
-      track.uuid ? `https://audiopipe.suno.ai/?clip_id=${track.uuid}` : null
+      track.uuid ? `https://audiopipe.suno.ai/?clip_id=${track.uuid}` : null,
+      track.uuid ? `https://cdn1.suno.ai/${track.uuid}.mp3` : null,
+      track.uuid ? `https://cdn2.suno.ai/${track.uuid}.mp3` : null
     ].filter(u => typeof u === 'string' && u.startsWith('http'));
 
     const uniqueUrls = Array.from(new Set(candidateUrls));
     let lastError = null;
 
-    // Stage 1: Direct fetch candidate CDN URLs
+    // Stage 1: Direct fetch candidate URLs from popup context
     for (const u of uniqueUrls) {
       try {
-        const response = await fetch(u);
+        logStudio(`[${trackName}] 📡 Connecting to stream: ${u.substring(0, 60)}...`, 'info');
+        const response = await fetch(u, { mode: 'cors' });
+        const cType = (response.headers.get('content-type') || '').toLowerCase();
+        
+        // Reject XML/HTML error documents immediately
+        if (cType.includes('xml') || cType.includes('html')) {
+          logStudio(`[${trackName}] ⚠️ Rejected non-audio stream response (${cType || 'text/xml'})`, 'warn');
+          continue;
+        }
+
         if (response.ok) {
           const buf = await response.arrayBuffer();
-          if (buf && buf.byteLength > 1000) {
+          if (isValidAudioBuffer(buf)) {
+            const sizeMb = (buf.byteLength / (1024 * 1024)).toFixed(2);
+            logStudio(`[${trackName}] ✅ Valid audio buffer acquired (${sizeMb} MB)`, 'success');
             return buf;
+          } else {
+            logStudio(`[${trackName}] ⚠️ Buffer payload was not valid audio (${buf.byteLength} bytes)`, 'warn');
           }
         } else if (response.status === 429) {
           await new Promise(r => setTimeout(r, 600));
@@ -3139,28 +3313,34 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // Stage 2: In-tab first-party fetch via Base64 FileReader (bypasses Cloudflare socket resets & CORS)
+    // Stage 2: In-tab authenticated fetch via Suno tab context (uses tab cookies & session)
     if (track.uuid) {
       try {
+        logStudio(`[${trackName}] 🔄 Executing in-tab stream pipeline via Suno tab session...`, 'cyan');
         const tab = await getTargetSunoTab();
         if (tab && tab.id) {
           const tabResults = await chrome.scripting.executeScript({
             target: { tabId: tab.id },
             world: "MAIN",
-            args: [track.uuid],
-            func: async (uuid) => {
-              const urls = [
-                `https://cdn1.suno.ai/${uuid}.mp3`,
-                `https://cdn2.suno.ai/${uuid}.mp3`,
-                `https://cdn.suno.com/${uuid}.mp3`,
-                `https://audiopipe.suno.ai/?item_id=${uuid}`
-              ];
+            args: [track.uuid, uniqueUrls],
+            func: async (uuid, urls) => {
+              function isInvalidHeader(str) {
+                const s = str.substring(0, 60).toLowerCase();
+                return s.includes('<?xml') || s.includes('<html') || s.includes('<!doctype') || s.includes('<error');
+              }
+
               for (const u of urls) {
                 try {
                   const res = await fetch(u, { credentials: 'include' });
+                  const cType = (res.headers.get('content-type') || '').toLowerCase();
+                  if (cType.includes('xml') || cType.includes('html')) continue;
+
                   if (res.ok) {
                     const blob = await res.blob();
-                    if (blob && blob.size > 1000) {
+                    if (blob && blob.size > 4096) {
+                      const snippet = await blob.slice(0, 100).text();
+                      if (isInvalidHeader(snippet)) continue;
+
                       return new Promise((resolve) => {
                         const reader = new FileReader();
                         reader.onloadend = () => resolve(reader.result);
@@ -3186,7 +3366,9 @@ document.addEventListener('DOMContentLoaded', () => {
               for (let i = 0; i < len; i++) {
                 bytes[i] = binaryStr.charCodeAt(i);
               }
-              if (bytes.byteLength > 1000) {
+              if (isValidAudioBuffer(bytes.buffer)) {
+                const sizeMb = (bytes.byteLength / (1024 * 1024)).toFixed(2);
+                logStudio(`[${trackName}] ✅ In-tab session stream decoded (${sizeMb} MB)`, 'success');
                 return bytes.buffer;
               }
             }
@@ -3194,25 +3376,18 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       } catch(tabErr) {
         lastError = tabErr;
+        logStudio(`[${trackName}] ⚠️ In-tab session fetch note: ${tabErr.message}`, 'warn');
       }
     }
 
-    // Stage 3: Resolve fresh audio URL from Suno Feed API and retry
-    if (track.uuid && retryCount < 2) {
-      try {
-        await new Promise(r => setTimeout(r, (retryCount + 1) * 1000));
-        const freshUrl = await resolveFreshAudioUrl(track.uuid);
-        if (freshUrl && !uniqueUrls.includes(freshUrl)) {
-          track.audioUrl = freshUrl;
-          track.targetUrl = freshUrl;
-        }
-        return await robustFetchAudio(track, retryCount + 1);
-      } catch(retryErr) {
-        lastError = retryErr;
-      }
+    // Stage 3: Retry after brief delay if first attempt failed
+    if (track.uuid && retryCount < 1) {
+      logStudio(`[${trackName}] ⏳ Retrying stream pipeline (attempt ${retryCount + 2})...`, 'info');
+      await new Promise(r => setTimeout(r, 1200));
+      return await robustFetchAudio(track, retryCount + 1);
     }
 
-    throw lastError || new Error(`Could not fetch audio for ${track.title || track.uuid || 'track'}`);
+    throw lastError || new Error(`No valid audio stream available on Suno servers for ${trackName}`);
   }
 
   async function downloadSingleTrack(track, index) {
@@ -3230,26 +3405,34 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const targetSampleRate = parseInt(sampleRateSelect ? sampleRateSelect.value : '48000') || 48000;
     const filepath = getFormattedFilename(track.title, track.uuid, index, 'wav');
+    const filenameOnly = filepath.split('/').pop();
 
     try {
-      setStatus(`Fetching & rendering ${filepath.split('/').pop()}...`, 'info');
-      let arrayBuffer = null;
-      try {
-        arrayBuffer = await robustFetchAudio(track);
-      } catch (fetchErr) {}
+      setStatus(`Fetching & rendering ${filenameOnly}...`, 'info');
+      logStudio(`[#${index + 1}] Processing: "${track.title || filenameOnly}"`, 'info');
 
-      if (arrayBuffer) {
-        const wavBlob = await renderWavBuffer(arrayBuffer, targetSampleRate, track);
-        triggerBlobDownload(wavBlob, filepath);
-      } else {
-        const directUrl = track.targetUrl || track.audioUrl || `https://cdn1.suno.ai/${track.uuid}.mp3`;
-        const directPath = filepath.replace(/\.wav$/i, '.mp3');
-        if (chrome.downloads && chrome.downloads.download) {
-          chrome.downloads.download({ url: directUrl, filename: directPath, saveAs: false });
-        } else {
-          fallbackAnchorDownload(directUrl, directPath.split('/').pop());
-        }
+      const arrayBuffer = await robustFetchAudio(track);
+      if (!arrayBuffer || !isValidAudioBuffer(arrayBuffer)) {
+        throw new Error('Audio stream unavailable or returned non-audio data');
       }
+
+      logStudio(`[#${index + 1}] 🎛️ Mastering to ${targetSampleRate}Hz Studio WAV...`, 'cyan');
+      let wavBlob;
+      let isMp3Fallback = false;
+      try {
+        wavBlob = await renderWavBuffer(arrayBuffer, targetSampleRate, track);
+      } catch (renderErr) {
+        logStudio(`[#${index + 1}] ⚠️ WAV render fallback to direct MP3 container: ${renderErr.message}`, 'warn');
+        wavBlob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
+        isMp3Fallback = true;
+      }
+
+      const savePath = isMp3Fallback ? filepath.replace(/\.wav$/i, '.mp3') : filepath;
+      const saveFilename = savePath.split('/').pop();
+      const sizeMb = (wavBlob.size / (1024 * 1024)).toFixed(2);
+      triggerBlobDownload(wavBlob, savePath);
+      logStudio(`[#${index + 1}] 💾 Saved: ${saveFilename} (${sizeMb} MB) ✅`, 'success');
+
       markUuidAsDownloaded(track.uuid);
       track.isDownloaded = true;
 
@@ -3261,6 +3444,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const lyricsContent = `TITLE: ${cleanT}\nID: ${track.uuid}\nSTYLE: ${cleanTg || 'Original'}\n\nLYRICS / PROMPT:\n${cleanP}\n`;
         const txtBlob = new Blob([lyricsContent], { type: 'text/plain;charset=utf-8' });
         triggerBlobDownload(txtBlob, txtFilepath);
+        logStudio(`[#${index + 1}] 📄 Saved synced lyrics: ${txtFilepath.split('/').pop()}`, 'info');
       }
 
       if (exportArtworkCb && exportArtworkCb.checked && track.uuid) {
@@ -3270,35 +3454,42 @@ document.addEventListener('DOMContentLoaded', () => {
           if (imgRes.ok) {
             const imgBlob = await imgRes.blob();
             triggerBlobDownload(imgBlob, artFilepath);
+            logStudio(`[#${index + 1}] 🖼️ Saved cover art: ${artFilepath.split('/').pop()}`, 'info');
           }
         } catch (imgErr) {}
       }
 
-      // Stems export (Vocals & Instrumental WAVs) if enabled
       if (exportStemsCb && exportStemsCb.checked && track.uuid) {
         try {
           const vocFilepath = getFormattedFilename(`${track.title}_Vocals`, track.uuid, index, 'wav');
           const vocRes = await fetch(`https://cdn1.suno.ai/${track.uuid}_vocals.mp3`);
           if (vocRes.ok) {
             const vocBuf = await vocRes.arrayBuffer();
-            const vocWav = await renderWavBuffer(vocBuf, targetSampleRate, track);
-            triggerBlobDownload(vocWav, vocFilepath);
+            if (isValidAudioBuffer(vocBuf)) {
+              const vocWav = await renderWavBuffer(vocBuf, targetSampleRate, track);
+              triggerBlobDownload(vocWav, vocFilepath);
+              logStudio(`[#${index + 1}] 🎤 Saved Vocal stem: ${vocFilepath.split('/').pop()}`, 'info');
+            }
           }
           const instFilepath = getFormattedFilename(`${track.title}_Instrumental`, track.uuid, index, 'wav');
           const instRes = await fetch(`https://cdn1.suno.ai/${track.uuid}_instrumental.mp3`);
           if (instRes.ok) {
             const instBuf = await instRes.arrayBuffer();
-            const instWav = await renderWavBuffer(instBuf, targetSampleRate, track);
-            triggerBlobDownload(instWav, instFilepath);
+            if (isValidAudioBuffer(instBuf)) {
+              const instWav = await renderWavBuffer(instBuf, targetSampleRate, track);
+              triggerBlobDownload(instWav, instFilepath);
+              logStudio(`[#${index + 1}] 🎸 Saved Instrumental stem: ${instFilepath.split('/').pop()}`, 'info');
+            }
           }
         } catch (stemErr) {}
       }
 
-      setStatus(`Saved: ${filepath.split('/').pop()} ✅`, 'success');
+      setStatus(`Saved: ${saveFilename} ✅`, 'success');
       renderTrackList();
     } catch (e) {
       console.error('[Download Single Error]', e);
-      setStatus(`Download failed: ${e.message}`, 'error');
+      logStudio(`[#${index + 1}] ❌ Download Failed: ${e.message}`, 'error');
+      setStatus(`Download Failed: ${e.message}`, 'error');
     }
   }
 
@@ -3358,127 +3549,118 @@ document.addEventListener('DOMContentLoaded', () => {
     async function downloadSingleTrackTask(track, index) {
       if (downloadCancelled) return;
 
+      const targetSampleRate = parseInt(sampleRateSelect ? sampleRateSelect.value : '48000') || 48000;
       const filepath = getFormattedFilename(track.title, track.uuid, index, 'wav');
       const filenameOnly = filepath.split('/').pop();
 
       if (currentTrackName) currentTrackName.textContent = filenameOnly;
+      setStatus(`Processing (${index + 1}/${selectedTracks.length}): ${filenameOnly}...`, 'info');
+      logStudio(`[#${index + 1}/${selectedTracks.length}] 🚀 Processing: "${track.title || filenameOnly}"`, 'info');
 
       let arrayBuffer = null;
-      let attempts = 0;
-      const maxRetries = 2;
-
-      while (attempts < maxRetries && !arrayBuffer && !downloadCancelled) {
+      try {
+        arrayBuffer = await robustFetchAudio(track);
+      } catch (fetchErr) {
+        logStudio(`[#${index + 1}] ⚠️ First fetch attempt: ${fetchErr.message}. Retrying...`, 'warn');
         try {
-          attempts++;
-          arrayBuffer = await robustFetchAudio(track);
-        } catch (fetchErr) {
-          if (attempts < maxRetries && !downloadCancelled) {
-            console.warn(`[Download Retry] ${filenameOnly} attempt ${attempts} failed: ${fetchErr.message}. Retrying in 1s...`);
-            setStatus(`⏳ Retrying ${filenameOnly}...`, 'info');
-            await new Promise(r => setTimeout(r, 1000));
-          } else {
-            console.warn(`[Download Failsafe] ${filenameOnly} ArrayBuffer fetch failed. Engaging direct Chrome download failsafe...`);
-            break;
-          }
+          await new Promise(r => setTimeout(r, 1000));
+          arrayBuffer = await robustFetchAudio(track, 1);
+        } catch(retryErr) {
+          logStudio(`[#${index + 1}] ❌ Failed to fetch audio stream: ${retryErr.message}`, 'error');
         }
       }
 
       if (downloadCancelled) return;
 
-      if (arrayBuffer) {
-        try {
-          const wavBlob = await renderWavBuffer(arrayBuffer, targetSampleRate, track);
-          triggerBlobDownload(wavBlob, filepath);
-          markUuidAsDownloaded(track.uuid);
-          track.isDownloaded = true;
-
-          // Export lyrics (.txt) if enabled
-          if (exportLyricsCb && exportLyricsCb.checked && (track.prompt || track.tags)) {
-            const txtFilepath = getFormattedFilename(track.title, track.uuid, index, 'txt');
-            const cleanT = sanitizeMetadata(track.title, `Track_${index + 1}`);
-            const cleanTg = sanitizeMetadata(track.tags, '');
-            const cleanP = sanitizeMetadata(track.prompt, 'Instrumental');
-            const lyricsContent = `TITLE: ${cleanT}\nID: ${track.uuid}\nSTYLE: ${cleanTg || 'Original'}\n\nLYRICS / PROMPT:\n${cleanP}\n`;
-            const txtBlob = new Blob([lyricsContent], { type: 'text/plain;charset=utf-8' });
-            triggerBlobDownload(txtBlob, txtFilepath);
-          }
-
-          // Export HD cover artwork (.png) if enabled
-          if (exportArtworkCb && exportArtworkCb.checked && track.uuid) {
-            try {
-              const artFilepath = getFormattedFilename(track.title, track.uuid, index, 'png');
-              const imgRes = await fetch(`https://cdn1.suno.ai/image_${track.uuid}.png`);
-              if (imgRes.ok) {
-                const imgBlob = await imgRes.blob();
-                triggerBlobDownload(imgBlob, artFilepath);
-              }
-            } catch (imgErr) {}
-          }
-
-          // Stems export (Vocals & Instrumental WAVs) if enabled
-          if (exportStemsCb && exportStemsCb.checked && track.uuid) {
-            try {
-              const vocFilepath = getFormattedFilename(`${track.title}_Vocals`, track.uuid, index, 'wav');
-              const vocRes = await fetch(`https://cdn1.suno.ai/${track.uuid}_vocals.mp3`);
-              if (vocRes.ok) {
-                const vocBuf = await vocRes.arrayBuffer();
-                const vocWav = await renderWavBuffer(vocBuf, targetSampleRate, track);
-                triggerBlobDownload(vocWav, vocFilepath);
-              }
-              const instFilepath = getFormattedFilename(`${track.title}_Instrumental`, track.uuid, index, 'wav');
-              const instRes = await fetch(`https://cdn1.suno.ai/${track.uuid}_instrumental.mp3`);
-              if (instRes.ok) {
-                const instBuf = await instRes.arrayBuffer();
-                const instWav = await renderWavBuffer(instBuf, targetSampleRate, track);
-                triggerBlobDownload(instWav, instFilepath);
-              }
-            } catch (stemErr) {}
-          }
-
-          completed++;
-          const percent = Math.round((completed / selectedTracks.length) * 100);
-          if (progressFill) progressFill.style.width = `${percent}%`;
-          if (progressText) progressText.textContent = `${completed} / ${selectedTracks.length}`;
-          setStatus(`⚡ Saved (${completed}/${selectedTracks.length}): ${filenameOnly}`, 'info');
-
-          await new Promise(r => setTimeout(r, 280));
-          return;
-        } catch (wavErr) {
-          console.warn('[WAV Render Fallback]', filenameOnly, wavErr.message);
-        }
+      if (!arrayBuffer || !isValidAudioBuffer(arrayBuffer)) {
+        logStudio(`[#${index + 1}] ⚠️ Skipped "${track.title || filenameOnly}": Stream unavailable on Suno servers (protected or expired)`, 'error');
+        setStatus(`⚠️ Skipped (${index + 1}/${selectedTracks.length}): Stream not available`, 'error');
+        return;
       }
 
-      // Failsafe Path: Direct Native Chrome Stream Download (100% immune to CORS and fetch limits)
       try {
-        const directUrl = track.targetUrl || track.audioUrl || `https://cdn1.suno.ai/${track.uuid}.mp3`;
-        const directPath = filepath.replace(/\.wav$/i, '.mp3');
-        const directFilename = directPath.split('/').pop();
-
-        if (chrome.downloads && chrome.downloads.download) {
-          chrome.downloads.download({
-            url: directUrl,
-            filename: directPath,
-            saveAs: false
-          }, () => {
-            if (chrome.runtime.lastError) {
-              fallbackAnchorDownload(directUrl, directFilename);
-            }
-          });
-        } else {
-          fallbackAnchorDownload(directUrl, directFilename);
+        logStudio(`[#${index + 1}] 🎛️ Mastering to ${targetSampleRate}Hz WAV (ID3v2.4 & Broadcast metadata)...`, 'cyan');
+        let wavBlob;
+        let isMp3Fallback = false;
+        try {
+          wavBlob = await renderWavBuffer(arrayBuffer, targetSampleRate, track);
+        } catch (renderErr) {
+          logStudio(`[#${index + 1}] ⚠️ WAV render fallback to direct MP3 container: ${renderErr.message}`, 'warn');
+          wavBlob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
+          isMp3Fallback = true;
         }
+
+        const actualPath = isMp3Fallback ? filepath.replace(/\.wav$/i, '.mp3') : filepath;
+        const actualName = actualPath.split('/').pop();
+        const sizeMb = (wavBlob.size / (1024 * 1024)).toFixed(2);
+
+        triggerBlobDownload(wavBlob, actualPath);
+        logStudio(`[#${index + 1}] 💾 Saved: ${actualName} (${sizeMb} MB) ✅`, 'success');
 
         markUuidAsDownloaded(track.uuid);
         track.isDownloaded = true;
+
+        // Export lyrics (.txt) if enabled
+        if (exportLyricsCb && exportLyricsCb.checked && (track.prompt || track.tags)) {
+          const txtFilepath = getFormattedFilename(track.title, track.uuid, index, 'txt');
+          const cleanT = sanitizeMetadata(track.title, `Track_${index + 1}`);
+          const cleanTg = sanitizeMetadata(track.tags, '');
+          const cleanP = sanitizeMetadata(track.prompt, 'Instrumental');
+          const lyricsContent = `TITLE: ${cleanT}\nID: ${track.uuid}\nSTYLE: ${cleanTg || 'Original'}\n\nLYRICS / PROMPT:\n${cleanP}\n`;
+          const txtBlob = new Blob([lyricsContent], { type: 'text/plain;charset=utf-8' });
+          triggerBlobDownload(txtBlob, txtFilepath);
+          logStudio(`[#${index + 1}] 📄 Saved lyrics: ${txtFilepath.split('/').pop()}`, 'info');
+        }
+
+        // Export HD cover artwork (.png) if enabled
+        if (exportArtworkCb && exportArtworkCb.checked && track.uuid) {
+          try {
+            const artFilepath = getFormattedFilename(track.title, track.uuid, index, 'png');
+            const imgRes = await fetch(`https://cdn1.suno.ai/image_${track.uuid}.png`);
+            if (imgRes.ok) {
+              const imgBlob = await imgRes.blob();
+              triggerBlobDownload(imgBlob, artFilepath);
+              logStudio(`[#${index + 1}] 🖼️ Saved artwork: ${artFilepath.split('/').pop()}`, 'info');
+            }
+          } catch (imgErr) {}
+        }
+
+        // Stems export (Vocals & Instrumental WAVs) if enabled
+        if (exportStemsCb && exportStemsCb.checked && track.uuid) {
+          try {
+            const vocFilepath = getFormattedFilename(`${track.title}_Vocals`, track.uuid, index, 'wav');
+            const vocRes = await fetch(`https://cdn1.suno.ai/${track.uuid}_vocals.mp3`);
+            if (vocRes.ok) {
+              const vocBuf = await vocRes.arrayBuffer();
+              if (isValidAudioBuffer(vocBuf)) {
+                const vocWav = await renderWavBuffer(vocBuf, targetSampleRate, track);
+                triggerBlobDownload(vocWav, vocFilepath);
+                logStudio(`[#${index + 1}] 🎤 Saved Vocal stem: ${vocFilepath.split('/').pop()}`, 'info');
+              }
+            }
+            const instFilepath = getFormattedFilename(`${track.title}_Instrumental`, track.uuid, index, 'wav');
+            const instRes = await fetch(`https://cdn1.suno.ai/${track.uuid}_instrumental.mp3`);
+            if (instRes.ok) {
+              const instBuf = await instRes.arrayBuffer();
+              if (isValidAudioBuffer(instBuf)) {
+                const instWav = await renderWavBuffer(instBuf, targetSampleRate, track);
+                triggerBlobDownload(instWav, instFilepath);
+                logStudio(`[#${index + 1}] 🎸 Saved Instrumental stem: ${instFilepath.split('/').pop()}`, 'info');
+              }
+            }
+          } catch (stemErr) {}
+        }
+
         completed++;
         const percent = Math.round((completed / selectedTracks.length) * 100);
         if (progressFill) progressFill.style.width = `${percent}%`;
         if (progressText) progressText.textContent = `${completed} / ${selectedTracks.length}`;
-        setStatus(`⚡ Saved MP3 (${completed}/${selectedTracks.length}): ${directFilename}`, 'info');
-        await new Promise(r => setTimeout(r, 280));
-      } catch (err) {
-        console.warn('[Batch Download Error]', filenameOnly, err.message);
-        setStatus(`⚠️ Skipped ${filenameOnly}: ${err.message}`, 'error');
+        setStatus(`⚡ Saved (${completed}/${selectedTracks.length}): ${actualName}`, 'success');
+
+        await new Promise(r => setTimeout(r, 220));
+      } catch (wavErr) {
+        logStudio(`[#${index + 1}] ❌ Failed to master "${track.title || filenameOnly}": ${wavErr.message}`, 'error');
+        setStatus(`⚠️ Error on ${filenameOnly}: ${wavErr.message}`, 'error');
       }
     }
 

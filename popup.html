@@ -519,6 +519,27 @@
           <span id="progress-text" class="progress-text">0 / 0</span>
         </div>
       </div>
+
+      <!-- 🖥️ Studio Live Output Console (Detailed Real-time Activity) -->
+      <div id="studio-console-card" class="studio-console-card">
+        <div class="studio-console-header">
+          <div class="studio-console-title-group">
+            <span class="studio-console-led"></span>
+            <span class="studio-console-title">Live Studio Output Log</span>
+            <span id="studio-log-counter" class="studio-log-badge">0 events</span>
+          </div>
+          <div class="studio-console-actions">
+            <button id="studio-console-copy-btn" class="console-mini-btn" title="Copy Log to Clipboard">📋 Copy</button>
+            <button id="studio-console-clear-btn" class="console-mini-btn" title="Clear Console">🧹 Clear</button>
+            <button id="studio-console-toggle-btn" class="console-mini-btn" title="Collapse / Expand Console">▲</button>
+          </div>
+        </div>
+        <div id="studio-console-body" class="studio-console-body">
+          <div id="studio-output-log" class="studio-output-log">
+            <div class="log-entry log-system">[00:00:00] ⚡ Studio Pro Master Engine Ready. Audio stream validation active.</div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- ⚠️ Studio Redownload Alert Modal -->
