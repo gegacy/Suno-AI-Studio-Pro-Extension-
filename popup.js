@@ -1915,26 +1915,39 @@ document.addEventListener('DOMContentLoaded', () => {
           let isFilteredView = false;
 
           try {
-            // Extract Workspace Name accurately (e.g. "Workspaces > VN /" -> "VN")
-            const allNodes = Array.from(document.querySelectorAll('div, span, p, a, h1, h2, h3'));
+            // Extract Workspace Name accurately (e.g. "Workspaces > female sad /" -> "female sad")
+            const allNodes = Array.from(document.querySelectorAll('div, span, p, a, h1, h2, h3, nav'));
             for (const el of allNodes) {
               if (['SCRIPT', 'STYLE', 'SVG', 'PATH'].includes(el.tagName)) continue;
-              if (el.children && el.children.length > 5) continue;
-              const text = (el.textContent || '').trim();
-              if (/^workspaces\s*[>»/]/i.test(text) && text.length < 80) {
-                const cleaned = text
-                  .replace(/^workspaces\s*[>»/]\s*/i, '')
-                  .replace(/[/✎].*$/, '')
+              const txt = (el.textContent || '').trim();
+              if (/workspaces/i.test(txt) && txt.length < 80) {
+                const cleaned = txt
+                  .replace(/workspaces/gi, '')
+                  .replace(/[>»/✎›]/g, ' ')
                   .trim();
-                if (cleaned && cleaned.length >= 1 && cleaned.length < 40 && cleaned.toLowerCase() !== 'workspaces') {
+                if (cleaned && cleaned.length >= 1 && cleaned.length < 40 && !/^(my workspace|workspace)$/i.test(cleaned)) {
                   wsName = cleaned;
                   break;
                 }
               }
             }
 
+            // Fallback: Check "Save to..." button on left sidebar (e.g. "Save to... female sad")
+            if (!wsName || wsName === 'My Workspace') {
+              const saveToEl = Array.from(document.querySelectorAll('button, div, span, p')).find(el => 
+                /save\s+to/i.test((el.textContent || '').trim())
+              );
+              if (saveToEl) {
+                const p = saveToEl.parentElement || saveToEl;
+                const name = (p.textContent || '').replace(/save\s+to\.{0,3}/gi, '').replace(/[>»/✎›]/g, ' ').trim();
+                if (name && name.length >= 1 && name.length < 40 && !/^(my workspace|workspace)$/i.test(name)) {
+                  wsName = name;
+                }
+              }
+            }
+
             // Detect active filters accurately (e.g. "Filters (3)", active search text, or visible reset filters)
-            const buttons = Array.from(document.querySelectorAll('button, a, div[role="button"]'));
+            const buttons = Array.from(document.querySelectorAll('button, a, div[role="button"], span, div'));
             for (const b of buttons) {
               const bText = (b.textContent || '').trim();
               if (/filters?\s*\(\s*([1-9]\d*)\s*\)/i.test(bText)) {
@@ -1968,7 +1981,7 @@ document.addEventListener('DOMContentLoaded', () => {
                   const m = (p.textContent || '').match(/(\d+)\s+(?:songs?|tracks?)/i);
                   if (m && m[1]) {
                     const n = parseInt(m[1]);
-                    if (n > 0) return n;
+                    if (n > 0 && n <= 100) return n;
                   }
                   p = p.parentElement;
                 }
@@ -1983,7 +1996,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const m = txt.match(/^(\d+)\s+(?:songs?|tracks?)$/i);
                 if (m && m[1]) {
                   const n = parseInt(m[1]);
-                  if (n > 0 && n < 5000) return n;
+                  if (n > 0 && n <= 100) return n;
                 }
               }
               return 0;
@@ -2179,7 +2192,11 @@ document.addEventListener('DOMContentLoaded', () => {
           if (!alreadyComplete) {
             let prevCount = collectedMap.size;
             let noChangeStreaks = 0;
-            const maxScrollSteps = isFilteredView ? 40 : 160;
+            // In a filtered or paginated view, harvest only the current page (max 2 scroll steps)
+            const hasPagination = Array.from(document.querySelectorAll('button, a, div, span')).some(el => 
+              /^[1-9]\d*$/i.test((el.textContent || '').trim()) && el.parentElement?.querySelector('svg, button, [class*="chevron" i], [class*="arrow" i]')
+            );
+            const maxScrollSteps = (isFilteredView || hasPagination) ? 2 : 10;
 
             for (let step = 0; step < maxScrollSteps; step++) {
               harvestVisualRows();
@@ -2214,14 +2231,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 prevCount = collectedMap.size;
               } else {
                 noChangeStreaks++;
-                if (noChangeStreaks >= 4) {
+                if (noChangeStreaks >= 2) {
                   scrollContainers.forEach(c => { c.scrollTop = c.scrollHeight; });
                   window.scrollTo(0, document.body.scrollHeight);
-                  await new Promise(r => setTimeout(r, 200));
+                  await new Promise(r => setTimeout(r, 150));
                   harvestVisualRows();
-                  if (collectedMap.size === prevCount) {
-                    break;
-                  }
+                  break;
                 }
               }
             }
